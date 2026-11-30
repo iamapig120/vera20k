@@ -105,6 +105,11 @@ autocomplete="off" spellcheck="false" aria-describedby="gateway-status"></p>
 </div>
 </details>
 </footer>
+<details id="browser-info" style="margin-top:12px;color:#bdbdbd;font-size:13px">
+    <summary style="cursor:pointer">浏览器信息 / UA</summary>
+    <textarea readonly rows="6" aria-label="浏览器诊断信息" style="display:block;width:100%;margin:8px 0;padding:8px;resize:vertical"></textarea>
+    <button type="button">复制浏览器信息</button> <span role="status"></span>
+</details>
 <div class="edition">YR WEB · 非官方修改版，基于 VERA20K</div>
 </div>
 <aside class="disclaimer" aria-label="免责声明"><strong>免责声明：</strong>
@@ -127,6 +132,7 @@ accept="application/json,.json" hidden></div><div class="storage-actions" id="pr
 </aside>
 <section id="runtime-panel" class="runtime-overlay" role="dialog" aria-modal="true" aria-label="加载游戏资源" hidden><p id="runtime-message" role="status"></p><button id="runtime-retry" type="button" hidden>重试</button><button id="runtime-cancel" type="button">取消 / 跳过</button></section>
 <div id="status" aria-hidden="true"></div>
+<script defer src="./browser-info.js"></script>
 <script src="./storage.js?v=5a4ef6f8d2448f84"></script>
 <script type="module">try{if(typeof globalThis.createVeraStorage!=="function")throw Error("Storage module unavailable");globalThis.VeraStorage=globalThis.createVeraStorage("vera20k-web-layout-c3475e7d",{migrateLegacy:false});await import("./launcher.4d57c84d622f7e17.js");}catch(error){const note=document.getElementById("current-bootstrap-error");note.hidden=false;note.textContent="新版准备失败，已停止继续启动。请刷新页面重试。\n"+String(error.message||error);const start=document.getElementById("start");if(start)start.disabled=true;}</script>
 <script src="./lobby.js?v=c6f26627f5856fe0ac91b93b"></script>

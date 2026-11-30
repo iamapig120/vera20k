@@ -95,6 +95,11 @@
                     </div>
                 </details>
             </footer>
+            <details id="browser-info" style="margin-top:12px;color:#bdbdbd;font-size:13px">
+                <summary style="cursor:pointer">浏览器信息 / UA</summary>
+                <textarea readonly rows="6" aria-label="浏览器诊断信息" style="display:block;width:100%;margin:8px 0;padding:8px;resize:vertical"></textarea>
+                <button type="button">复制浏览器信息</button> <span role="status"></span>
+            </details>
             <div class="edition">VERA20K · WEB EDITION</div>
         </div>
         <aside class="disclaimer" aria-label="免责声明"><strong>免责声明：</strong>
@@ -114,6 +119,7 @@
         </details>
     </aside>
     <div id="status" aria-hidden="true"></div>
+    <script defer src="./browser-info.js"></script>
     <script src="./storage.js"></script>
 <script src="./lobby.js"></script>
 <script src="./network.js"></script>
