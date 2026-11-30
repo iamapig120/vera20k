@@ -145,6 +145,7 @@ pub(crate) struct ThemeGates {
 pub(crate) struct PreparedTrack {
     pub(crate) stem: String,
     pub(crate) sample_rate: u32,
+    pub(super) deferred_name: Option<String>,
     /// Decoded samples; those from `pulled` on are still to play.
     pcm: Vec<f32>,
     pulled: usize,
@@ -179,6 +180,7 @@ impl PreparedTrack {
         Self {
             stem,
             sample_rate,
+            deferred_name: None,
             pcm: samples,
             pulled: 0,
             stream: None,
@@ -198,6 +200,7 @@ impl PreparedTrack {
             sample_rate: wav.sample_rate,
             pcm: Vec::new(),
             pulled: 0,
+            deferred_name: None,
             stream: Some(TrackStream::Wav(WavStream {
                 payload: wav.data_range(),
                 channels: wav.channels,
@@ -223,6 +226,7 @@ impl PreparedTrack {
             sample_rate: opus_file::OPUS_SAMPLE_RATE,
             pcm: Vec::new(),
             pulled: 0,
+            deferred_name: None,
             stream: Some(TrackStream::Opus {
                 stream: Box::new(stream),
                 piece: Vec::new(),
@@ -234,6 +238,12 @@ impl PreparedTrack {
         }
         file.read_ahead();
         Some(track)
+    }
+
+    pub(super) fn deferred(stem: &str, name: &str) -> Self {
+        let mut track = Self::decoded(stem.to_owned(), Vec::new(), 0);
+        track.deferred_name = Some(name.to_uppercase());
+        track
     }
 
     /// Every sample has been pulled.
@@ -1134,7 +1144,13 @@ fn prepare_track(
         return Some(track);
     }
     for filename in [format!("{track_name}.wav"), format!("{track_name}.aud")] {
-        let Some(file) = assets.get_shared(&filename) else {
+        let file = assets.get_shared(&filename).or_else(|| {
+            crate::assets::deferred_assets::music_bytes(&filename).map(SharedBytes::from)
+        });
+        let Some(file) = file else {
+            if crate::assets::deferred_assets::music_metadata(&filename).is_some() {
+                return Some(PreparedTrack::deferred(track_name, &filename));
+            }
             continue;
         };
         if let Some(track) = prepare_bytes(track_name, &file) {

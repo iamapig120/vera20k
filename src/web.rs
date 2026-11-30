@@ -5,6 +5,66 @@ pub(crate) mod sim_worker;
 
 use std::cell::RefCell;
 use wasm_bindgen::prelude::*;
+use wasm_bindgen::JsCast;
+
+fn battlefield_fullscreen_toggle() -> Option<js_sys::Function> {
+    js_sys::Reflect::get(&js_sys::global(), &"vera20kBattlefieldFullscreen".into())
+        .ok()?
+        .dyn_into()
+        .ok()
+}
+
+pub(crate) fn battlefield_fullscreen_available() -> bool {
+    battlefield_fullscreen_toggle().is_some()
+        && web_sys::window()
+            .and_then(|window| window.document())
+            .is_some_and(|document| document.fullscreen_enabled())
+}
+
+/// Only present to the host on a successful frame hand-off, and only on
+/// transitions. A rejected browser action can keep the fallback visible
+/// without a later frame hiding it again.
+pub(crate) fn report_battlefield_fullscreen(visible: bool) {
+    thread_local! {
+        static REPORTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if REPORTED.with(|reported| reported.replace(visible)) == visible {
+        return;
+    }
+    if let Some(report) = js_sys::Reflect::get(
+        &js_sys::global(),
+        &"vera20kBattlefieldFullscreenAvailability".into(),
+    )
+    .ok()
+    .and_then(|value| value.dyn_into::<js_sys::Function>().ok())
+    {
+        let _ = report.call1(&JsValue::UNDEFINED, &visible.into());
+    }
+}
+
+pub(crate) fn host_fullscreen() -> Option<bool> {
+    battlefield_fullscreen_available().then(|| {
+        web_sys::window()
+            .and_then(|window| window.document())
+            .and_then(|document| document.fullscreen_element())
+            .is_some()
+    })
+}
+
+pub(crate) fn set_host_fullscreen(active: bool) -> bool {
+    let Some(toggle) = battlefield_fullscreen_toggle() else { return false; };
+    let _ = toggle.call1(&JsValue::UNDEFINED, &active.into());
+    true
+}
+
+/// Keep the browser document state in the existing host owner, including Esc
+/// and external exits. Call from the release gesture so the host can ask for
+/// fullscreen synchronously; this never requests pointer lock.
+pub(crate) fn toggle_battlefield_fullscreen() {
+    if let Some(toggle) = battlefield_fullscreen_toggle() {
+        let _ = toggle.call1(&JsValue::UNDEFINED, &"battlefield".into());
+    }
+}
 
 // The host awaits `initThreadPool(workers)` after `init()`, before any
 // simulation work. Without it the same package runs that work serially.
@@ -65,8 +125,18 @@ pub(crate) fn status(message: &str) {
     }
 }
 
-/// Install before starting. Receives structured match-ended, engine-exited,
-/// and engine-error objects. Callback exceptions never veto engine shutdown.
+/// Notify the host independently of the localized display status.
+pub(crate) fn startup_finished(error: Option<&str>) {
+    match error {
+        Some(error) => emit_lifecycle(Some(serde_json::json!({
+            "type": "engine-error", "error": error,
+        }))),
+        None => emit_lifecycle(Some(serde_json::json!({ "type": "engine-ready" }))),
+    }
+}
+
+/// Install before starting. Receives structured engine-ready, match-ended,
+/// engine-exited and engine-error objects. Callback exceptions do not affect the engine.
 #[wasm_bindgen]
 pub fn set_lifecycle_callback(callback: js_sys::Function) {
     ON_LIFECYCLE.with(|slot| *slot.borrow_mut() = Some(callback));
@@ -119,6 +189,7 @@ pub(crate) fn spawn_finished(report: &str) {
 }
 
 pub(crate) fn engine_exited() {
+    crate::app::remote_assets::clear();
     crate::audio::web_output::pause();
     remove_spawn_files();
     ime::remove();
@@ -126,6 +197,7 @@ pub(crate) fn engine_exited() {
     SFX.with(|slot| slot.borrow_mut().take());
     WAKE.with(|slot| slot.borrow_mut().take());
     CANVAS.with(|slot| slot.borrow_mut().take());
+    crate::util::ra2_launch::set(false);
     emit_lifecycle(LIFECYCLE.with(|slot| slot.borrow_mut().exited()));
 }
 
@@ -144,7 +216,7 @@ fn request_spawn_action(action: crate::app::SpawnAction) -> Result<(), JsValue> 
 }
 
 /// Run the event loop's next pass now, even while it waits.
-fn wake() {
+pub(crate) fn wake() {
     WAKE.with(|slot| {
         if let Some(proxy) = slot.borrow().as_ref() {
             let _ = proxy.send_event(());
@@ -290,7 +362,7 @@ fn mod_folder(folder: &str) -> Result<(), JsValue> {
     Ok(())
 }
 
-fn idle(what: &str) -> Result<(), JsValue> {
+pub(crate) fn idle(what: &str) -> Result<(), JsValue> {
     if LIFECYCLE.with(|slot| slot.borrow().idle()) {
         Ok(())
     } else {
@@ -495,7 +567,12 @@ pub(crate) fn hand_over_replay(name: &str, bytes: &[u8]) -> anyhow::Result<()> {
 }
 
 #[wasm_bindgen]
-pub fn restore_user_file(path: &str, bytes: Vec<u8>, modified_ms: f64) -> Result<(), JsValue> {
+pub fn restore_user_file(
+    path: &str,
+    bytes: Vec<u8>,
+    modified_ms: f64,
+    deleted: Option<bool>,
+) -> Result<(), JsValue> {
     if !LIFECYCLE.with(|slot| slot.borrow().idle()) {
         return Err(JsValue::from_str(
             "Restore user data before starting or after the engine exited",
@@ -506,14 +583,18 @@ pub fn restore_user_file(path: &str, bytes: Vec<u8>, modified_ms: f64) -> Result
     if path.starts_with("/replays/") {
         return Ok(());
     }
-    if !path.starts_with("/saves/") {
-        return Err(JsValue::from_str("User data must be below /saves/"));
+    if !(path == "/config.toml" || path.starts_with("/retail/") || path.starts_with("/saves/")) {
+        return Err(JsValue::from_str("Invalid user data path"));
     }
     relative_path(&path[1..])?;
     if !modified_ms.is_finite() || modified_ms < 0.0 || modified_ms > 8_640_000_000_000_000.0 {
         return Err(JsValue::from_str("Invalid file timestamp"));
     }
-    crate::util::file_system::restore_file(path, bytes, modified_ms as u64);
+    if deleted.unwrap_or(false) {
+        crate::util::file_system::restore_deleted_file(path);
+    } else {
+        crate::util::file_system::restore_file(path, bytes, modified_ms as u64);
+    }
     Ok(())
 }
 
@@ -602,6 +683,23 @@ pub fn start_game(
     canvas: web_sys::HtmlCanvasElement,
     on_status: js_sys::Function,
 ) -> Result<(), JsValue> {
+    start_shell(canvas, on_status, false)
+}
+
+/// Start the original Red Alert 2 rules and asset family, like native -ra2.
+#[wasm_bindgen]
+pub fn start_ra2(
+    canvas: web_sys::HtmlCanvasElement,
+    on_status: js_sys::Function,
+) -> Result<(), JsValue> {
+    start_shell(canvas, on_status, true)
+}
+
+fn start_shell(
+    canvas: web_sys::HtmlCanvasElement,
+    on_status: js_sys::Function,
+    ra2: bool,
+) -> Result<(), JsValue> {
     run(
         canvas,
         on_status,
@@ -609,6 +707,7 @@ pub fn start_game(
             crate::app::frontend::startup_options::RetailStartupOptions::default(),
         ),
         false,
+        ra2,
     )
 }
 
@@ -631,7 +730,7 @@ pub fn start_spawn(
         crate::app::frontend::startup_options::RetailStartupOptions::default(),
     );
     app.set_spawn_request(request);
-    run(canvas, on_status, app, true)
+    run(canvas, on_status, app, true, false)
 }
 
 /// Whether `start_spawn` may run now: before the first launch and after a
@@ -696,6 +795,22 @@ pub fn probe(map_name: Option<String>) -> Result<String, JsValue> {
     )
     .map_err(error)?;
     serde_json::to_string(&report).map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
+/// Inspect the original RA2 rules and resolved campaign strings without starting
+/// a game or changing the mode/config used by the next YR launch.
+#[wasm_bindgen]
+pub fn probe_ra2() -> Result<String, JsValue> {
+    if !LIFECYCLE.with(|slot| slot.borrow().may_start(false)) {
+        return Err(JsValue::from_str("Inspect RA2 before starting the engine"));
+    }
+    require_ra2_archives()?;
+    let previous = crate::util::ra2_launch::enabled();
+    crate::util::ra2_launch::set(true);
+    let result = probe(None);
+    crate::util::ra2_launch::set(previous);
+    install_config();
+    result
 }
 
 /// docs/spawn.md "Random maps": the random map a share code (`VR1-…`) or
@@ -785,10 +900,27 @@ fn install_config() {
 /// mod `set_mod` chose (its name holds nothing to escape: `mod_folder`).
 fn config_text() -> String {
     let mut text = String::from("[paths]\nra2_dir = \"/retail\"\n");
+    if crate::util::ra2_launch::enabled() {
+        text.push_str("settings_dir = \"/saves/ra2/profile\"\n");
+    }
     if let Some(folder) = MOD.with(|slot| slot.borrow().clone()) {
         text.push_str(&format!("mod = \"{folder}\"\n"));
     }
     text
+}
+
+fn require_ra2_archives() -> Result<(), JsValue> {
+    let retail = std::path::Path::new("/retail");
+    for name in ["ra2.mix", "language.mix", "multi.mix"] {
+        if !crate::util::case_insensitive_path::find(retail, name)
+            .is_some_and(crate::util::file_system::is_file)
+        {
+            return Err(JsValue::from_str(&format!(
+                "Original Red Alert 2 requires {name}"
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn run(
@@ -796,6 +928,7 @@ fn run(
     on_status: js_sys::Function,
     app: crate::app::App,
     external: bool,
+    ra2: bool,
 ) -> Result<(), JsValue> {
     use winit::platform::web::EventLoopExtWebSys;
     if !LIFECYCLE.with(|slot| slot.borrow().may_start(external)) {
@@ -806,11 +939,16 @@ fn run(
     if !crate::render::text_engine::web_fonts::preloads_arrived() {
         return Err(JsValue::from_str("Await fonts_ready() before starting"));
     }
+    if ra2 {
+        require_ra2_archives()?;
+    }
     let event_loop =
         winit::event_loop::EventLoop::new().map_err(|e| JsValue::from_str(&e.to_string()))?;
     LIFECYCLE
         .with(|slot| slot.borrow_mut().start(external))
         .map_err(|error| JsValue::from_str(&error))?;
+    // A rejected second launch must not change the running game mode.
+    crate::util::ra2_launch::set(ra2);
     install_config();
     WAKE.with(|slot| *slot.borrow_mut() = Some(event_loop.create_proxy()));
     CANVAS.with(|slot| *slot.borrow_mut() = Some(canvas));

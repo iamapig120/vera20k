@@ -1001,6 +1001,31 @@ pub(super) fn begin_connect(state: &mut AppState) {
         .wol
         .as_ref()
         .is_some_and(|visit| visit.provider == WolProvider::Online);
+    // Complete Toy's verified archives before authentication starts the room timers.
+    // The sign-in screen itself only needs the bootstrap assets.
+    #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+    if online
+        && crate::app::remote_assets::initial_library_preserving_page(
+            state,
+            (),
+            |state, (), ready| {
+                if ready {
+                    begin_connect(state);
+                } else {
+                    super::login::open(
+                        &mut state.frontend,
+                        state.platform.game_config.as_ref(),
+                        &state.process_assets,
+                        &state.renderer,
+                        &state.persistence.options_profile,
+                    );
+                }
+            },
+        )
+        .is_none()
+    {
+        return;
+    }
     let persona = if online {
         WolPersona::default()
     } else {

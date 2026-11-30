@@ -534,7 +534,7 @@ pub(crate) fn request_saved_game_load(
 /// Called before ordinary frame service; the retained browser owns failure UI.
 pub(crate) fn pump_saved_game_load(state: &mut AppState) -> Option<bool> {
     let mut pending = state.persistence.pending_load.take()?;
-    let Some(path) = pending.advance(|| {
+    if pending.advance(|| {
         match crate::app::loading::pump::present_saved_game_loading(
             &mut state.platform,
             &mut state.renderer,
@@ -551,19 +551,39 @@ pub(crate) fn pump_saved_game_load(state: &mut AppState) -> Option<bool> {
                 true
             }
         }
-    }) else {
+    }).is_none() {
         let presented = pending.presented;
         state.persistence.pending_load = Some(pending);
         state.platform.window.request_redraw();
         return Some(presented);
-    };
+    }
+    #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+    let pending = crate::app::remote_assets::initial_library_preserving_page(
+        state, pending, |state, pending, ready| {
+            if ready {
+                state.persistence.pending_load = Some(pending);
+            } else {
+                finish_pending_load(state, &pending.path,
+                    Err(super::PreparedLoadError::Resources("saved-game resource loading was cancelled or failed".into())));
+            }
+            state.platform.window.request_redraw();
+        }
+    );
+    #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+    let Some(pending) = pending else { return Some(false) };
+    let path = pending.path.as_path();
+    let result = restore_save_file(state, path);
+    finish_pending_load(state, path, result);
+    Some(false)
+}
+
+fn finish_pending_load(state: &mut AppState, path: &Path, result: Result<(), super::PreparedLoadError>) {
     let from_menu = state.frontend.screen == crate::ui::game_screen::GameScreen::MainMenu;
     let from_browser = state
         .match_state
         .match_presentation
         .saved_game_browser
         .is_some();
-    let result = restore_save_file(state, path);
     if from_menu {
         crate::app::App::finish_load_saved_game_from_menu(
             &mut state.frontend,
@@ -591,7 +611,6 @@ pub(crate) fn pump_saved_game_load(state: &mut AppState) -> Option<bool> {
         log::warn!("Load: {}: {error}", path.display());
     }
     state.platform.window.request_redraw();
-    Some(false)
 }
 
 /// Both browser routes prepare the saved world's own resources, then publish

@@ -220,6 +220,14 @@ impl std::ops::Deref for SharedBytes {
 }
 
 impl MixArchive {
+    pub fn from_shared(bytes: Arc<[u8]>) -> Result<Self, AssetError> {
+        let len = bytes.len();
+        Self::from_data(MixData {
+            bytes: MixBytes::Owned(bytes),
+            start: 0,
+            len,
+        })
+    }
     /// Parse a MIX archive from raw bytes.
     ///
     /// Detects old vs new format by checking the first u16:

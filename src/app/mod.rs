@@ -62,6 +62,8 @@ pub(crate) mod diagnostics;
 /// Which screen the game opens on: the Display list's own translation between
 /// VERA's profile value and the window system's monitors.
 pub(crate) mod display_target;
+#[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+pub(crate) mod remote_assets;
 mod frame;
 pub mod frontend;
 mod game_data_check;

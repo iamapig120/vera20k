@@ -36,7 +36,18 @@ pub(crate) fn layout_and_slots(
             .command_bar_closed,
     )?;
     let multiplayer = !match_state.session_mode().is_single_player();
-    Some((layout, art.slots[usize::from(multiplayer)].clone()))
+    let slots = art.slots[usize::from(multiplayer)].clone();
+    #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+    let slots = {
+        let mut slots = slots;
+        if art.fullscreen.is_some_and(|entry| {
+            entry.pixel_size[0] <= layout.background.w && entry.pixel_size[1] <= layout.background.h
+        }) && crate::web::battlefield_fullscreen_available() {
+            crate::ui::sidebar::command_bar::append_fullscreen_slot(layout, &mut slots);
+        }
+        slots
+    };
+    Some((layout, slots))
 }
 
 /// The bar a match shows on `frame`, in its layout space: along the strip the
@@ -129,6 +140,14 @@ pub(crate) fn draw(
     }
     picture(blit(art.right_cap, layout.right_cap.x, layout.right_cap.y));
     for (slot, command) in slots.iter().copied().enumerate() {
+        if command == Some(crate::ui::sidebar::command_bar::FULLSCREEN_COMMAND) {
+            let piece = layout.slot(slot).and_then(|rect| {
+                let art = art.fullscreen?;
+                blit(Some(art), rect.x + (rect.w-art.pixel_size[0])*0.5, rect.y + (rect.h-art.pixel_size[1])*0.5)
+            });
+            pieces.button(12, piece);
+            continue;
+        }
         let Some(command) = command.filter(|&command| command < 11) else {
             continue;
         };
@@ -148,9 +167,13 @@ pub(crate) fn draw(
 pub(crate) fn paint_order(
     nodes: &crate::app::input::chrome_input::ChromePaintNodes,
     slots: &[Option<usize>],
-) -> ([vera20k_gui::NodeId; 13], usize) {
-    let mut order = [nodes.bar_parts[0]; 13];
+) -> ([vera20k_gui::NodeId; 14], usize) {
+    let mut order = [nodes.bar_parts[0]; 14];
     let mut drawn = 1;
+    if slots.contains(&Some(crate::ui::sidebar::command_bar::FULLSCREEN_COMMAND)) {
+        order[drawn] = nodes.bar_buttons[12];
+        drawn += 1;
+    }
     // `read_button_list` keeps one slot per command.
     for command in slots.iter().flatten().copied().filter(|&command| command < 11) {
         if drawn < 12 {
@@ -218,6 +241,7 @@ mod tests {
             left_cap: [Some(piece(28.0)); 3],
             right_cap: Some(piece(28.0)),
             background: Some(piece(52.0)),
+            fullscreen: None,
             buttons: [[None; 2]; 11],
             slots: [Vec::new(), Vec::new()],
         }

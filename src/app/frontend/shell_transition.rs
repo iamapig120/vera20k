@@ -152,6 +152,7 @@ impl ShellSlideKind {
         // WOL's simplified pages must slide only their visible buttons too.
         let top_buttons = page.map_or_else(
             || match self {
+                ShellSlideKind::MainMenu => crate::ui::main_menu_shell::MAIN_MENU_PAGE.stacked.len() as u32,
                 ShellSlideKind::Options => {
                     crate::ui::main_menu_dialogs::options::shell::OPTIONS_PAGE
                         .stacked
@@ -881,7 +882,7 @@ mod tests {
             let column = kind.column(9, None);
             (column.top_buttons, column.bottom_button, column.map_button)
         };
-        assert_eq!(top_and_bottom(ShellSlideKind::MainMenu), (5, true, false));
+        assert_eq!(top_and_bottom(ShellSlideKind::MainMenu), (crate::ui::main_menu_shell::MAIN_MENU_PAGE.stacked.len() as u32, true, false));
         assert_eq!(
             ShellSlideKind::MainMenu.column(9, None).button_above_back,
             crate::ui::main_menu_shell::HAS_EDITION_SWITCH

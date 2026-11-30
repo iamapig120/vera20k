@@ -505,9 +505,11 @@ pub(crate) struct SaveRepository {
 
 impl SaveRepository {
     fn new() -> Self {
-        Self {
-            directory: PathBuf::from(DEFAULT_SAVES_DIRECTORY),
+        #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+        if crate::util::ra2_launch::enabled() {
+            return Self::at("/saves/ra2");
         }
+        Self::at(DEFAULT_SAVES_DIRECTORY)
     }
 
     pub(crate) fn at(directory: impl Into<PathBuf>) -> Self {

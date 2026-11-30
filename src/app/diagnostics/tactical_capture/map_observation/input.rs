@@ -771,7 +771,7 @@ impl MapCommandBarGestureReceipt {
         command: &str,
         layout: crate::ui::sidebar::command_bar::CommandBarLayout,
         slots: &[Option<usize>],
-        (gui, bar): (&vera20k_gui::Gui, [vera20k_gui::NodeId; 12]),
+        (gui, bar): (&vera20k_gui::Gui, [vera20k_gui::NodeId; 13]),
         extent: [u32; 2],
     ) -> Result<(Self, vera20k_gui::NodeId)> {
         let command_index = command_bar_index(command)?;

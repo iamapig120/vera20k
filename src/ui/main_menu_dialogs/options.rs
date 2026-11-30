@@ -1055,13 +1055,14 @@ impl Setting {
 
     /// Whether this build has it: the browser's has no VSync, High Refresh
     /// Rate or HD Map Previews, and only Windows has a Graphics API to pick.
-    const fn available(self) -> bool {
+    fn available(self) -> bool {
         match self {
             Self::Checkbox(
                 LauncherCheckboxId::VSync | LauncherCheckboxId::HighRefreshRateInBattle,
             ) => HAS_VSYNC,
             Self::List(LauncherComboId::GraphicsApi) => HAS_GRAPHICS_API,
             Self::Checkbox(LauncherCheckboxId::HdMapPreviews) => HAS_HD_MAP_PREVIEWS,
+            Self::Checkbox(LauncherCheckboxId::YrOriginalStyle) => !crate::util::ra2_launch::enabled(),
             _ => true,
         }
     }
@@ -1437,6 +1438,7 @@ impl Default for LauncherOptionsValues {
             C::VSync,
             C::RenderInterpolation,
             C::HdMapPreviews,
+            C::YrOriginalStyle,
             C::CommanderFeedback,
         ] {
             checks[on as usize] = true;

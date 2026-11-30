@@ -225,6 +225,39 @@ impl App {
 
     /// Play_Movie `0x005BED40` from the shell.
     pub(super) fn start_fullscreen_movie(state: &mut AppState, name: &str, return_to: MovieReturn) {
+        #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+        {
+            let file = format!("{}.BIK", movie_stem(name));
+            let native_skips = matches!(&return_to, MovieReturn::RunningScenario)
+                && state
+                    .match_state
+                    .sim_runtime
+                    .runtime()
+                    .is_some_and(|r| r.simulation.session().game_mode_nonzero());
+            if !native_skips && let Some(bytes) = super::remote_assets::movie_bytes(&file) {
+                Self::start_fullscreen_movie_bytes(state, name, return_to, Some(bytes));
+                return;
+            }
+            if !native_skips && super::remote_assets::movie_missing(state, &file) {
+                let name = name.to_owned();
+                super::remote_assets::movie(
+                    &file,
+                    Box::new(move |state, bytes| {
+                        Self::start_fullscreen_movie_bytes(state, &name, return_to, bytes);
+                    }),
+                );
+                return;
+            }
+        }
+        Self::start_fullscreen_movie_bytes(state, name, return_to, None);
+    }
+
+    fn start_fullscreen_movie_bytes(
+        state: &mut AppState,
+        name: &str,
+        return_to: MovieReturn,
+        remote: Option<Arc<[u8]>>,
+    ) {
         let running_scenario = matches!(&return_to, MovieReturn::RunningScenario);
         // The calling dialog is destroyed before the movie state runs.
         Self::destroy_current_shell_dialog(&mut state.frontend);
@@ -249,11 +282,15 @@ impl App {
             return;
         }
         let file_name = format!("{stem}.BIK");
-        let resolved = state.process_assets.manager().and_then(|assets| {
-            assets
-                .get_with_source_ref(&file_name)
-                .map(|(bytes, source)| (Arc::<[u8]>::from(bytes), source.to_string()))
-        });
+        let resolved = remote
+            .map(|bytes| (bytes, format!("remote {file_name}")))
+            .or_else(|| {
+                state.process_assets.manager().and_then(|assets| {
+                    assets
+                        .get_with_source_ref(&file_name)
+                        .map(|(bytes, source)| (Arc::<[u8]>::from(bytes), source.to_string()))
+                })
+            });
         let Some((bytes, source)) = resolved else {
             // No .BIK (and no VQA decoder is needed: retail YR ships none):
             // Play_Movie returns with no visible or audible change.

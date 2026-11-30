@@ -286,6 +286,10 @@ impl App {
         catch_up_allowed: bool,
         wait_for_tick: bool,
     ) -> RuntimeServiceResult {
+        #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+        if super::remote_assets::pump(state) {
+            return RuntimeServiceResult::default();
+        }
         if state.persistence.pending_load.is_some() {
             return RuntimeServiceResult::default();
         }
@@ -1177,6 +1181,11 @@ impl App {
                     .match_diagnostics
                     .playback_capture_requested(),
         );
+        #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+        if super::remote_assets::pump(state) {
+            crate::web::report_battlefield_fullscreen(false);
+            return Ok(FrameRenderOutcome::Deferred);
+        }
         if let Some(presented) = crate::app::persistence::commands::pump_saved_game_load(state) {
             crate::app::input::hardware_cursor::hide_game_cursor(&mut state.platform);
             return Ok(if presented {

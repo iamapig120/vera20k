@@ -418,6 +418,14 @@ impl App {
         state: &mut AppState,
         request: crate::app::loading::pump::LoadingRequest,
     ) {
+        #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+        let Some(request) = super::remote_assets::map(state, request, true) else {
+            return;
+        };
+        #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+        let Some(request) = super::remote_assets::campaign_media(state, request) else {
+            return;
+        };
         let movie = (|| -> anyhow::Result<Option<String>> {
             let (Some(assets), Some(rules), Some(config)) = (
                 state.process_assets.manager(),

@@ -39,6 +39,12 @@ pub fn enabled() -> bool {
     RA2_REQUESTED.load(Ordering::Relaxed)
 }
 
+/// Explicit browser RA2 accepts a base-only installation. Native RA2 retains
+/// the existing MD compatibility layer; YR never enters this branch.
+pub fn strict_web() -> bool {
+    cfg!(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")) && enabled()
+}
+
 /// Test-only: make [`enabled`] report `value` on the current thread until
 /// [`clear_override`]. Restores nothing on drop — callers clear explicitly.
 #[cfg(test)]

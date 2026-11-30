@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#000000">
+<meta name="description" content="选择红色警戒 2 原版或尤里的复仇，在浏览器中启动游戏。">
+<title>红色警戒 2 · 选择版本</title>
+<link rel="icon" href="./assets/RA2MD.png">
+<link rel="stylesheet" href="./launcher.css?v=c6f26627f5856fe0ac91b93b">
+<script async src="https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js"></script>
+<style>.current-save-notice{margin:12px 20px;padding:10px 14px;border:1px solid #65715b;border-radius:6px;color:#d4dfcc;font:14px/1.6 system-ui}body.playing .current-save-notice{display:none}</style>
+<link rel="stylesheet" href="./edition-picker.82458fb823afc37b.css">
+</head>
+
+<body><aside class="current-save-notice">新版不兼容旧存档，将使用独立的新进度；原有数据不会删除。<p id="current-bootstrap-error" role="alert" hidden></p></aside>
+<p class="ea-notice">EA has not endorsed and does not support this product.</p>
+<main id="launcher">
+<div class="launch-screen">
+<div class="import-panel">
+<header class="game-brand">
+<div class="brand-copy">
+<h1>红色警戒2</h1>
+<p class="expansion">网页版 · VERA20k</p>
+</div>
+</header>
+<fieldset class="edition-picker" id="edition-picker">
+  <legend>选择游戏版本</legend>
+  <div class="edition-options">
+    <label class="edition-choice edition-ra2">
+      <input type="radio" name="game-edition" value="ra2" aria-label="红色警戒 2 原版">
+      <span class="edition-card">
+        <img class="edition-logo" src="./assets/RA2-official.png" alt="">
+        <strong>红色警戒 2</strong><small>原版 · RA2</small>
+      </span>
+    </label>
+    <label class="edition-choice edition-yr">
+      <input type="radio" name="game-edition" value="yr" aria-label="尤里的复仇" checked>
+      <span class="edition-card">
+        <img class="edition-logo" src="./assets/YR-official.png" alt="">
+        <strong>尤里的复仇</strong><small>资料片 · YR</small>
+      </span>
+    </label>
+  </div>
+</fieldset>
+<details id="ra2-import" class="ra2-import" hidden>
+  <summary>其他启动选项</summary>
+  <form id="ra2-manifest-form" class="zip-form">
+    <label for="ra2-manifest-url">原版资源清单 URL</label>
+    <div><input id="ra2-manifest-url" type="url" required>
+    <button id="ra2-check-manifest" type="button">检查清单</button></div>
+  </form>
+  <p class="ra2-feedback" id="ra2-remote-status" role="status" aria-live="polite"></p>
+  <p id="ra2-picker-note">请选择你自己的原版游戏目录，或手动选择其中的 MIX 档案。文件只在浏览器中读取，不会上传。</p>
+  <input id="ra2-directory" type="file" webkitdirectory multiple hidden>
+  <input id="ra2-files" type="file" multiple hidden>
+  <div class="ra2-import-actions"><button id="ra2-choose" type="button">选择游戏文件夹</button><button id="ra2-multi" type="button">手动选择文件</button></div>
+  <p class="ra2-feedback" id="ra2-feedback" role="status" aria-live="polite"></p>
+  </details>
+<p id="ra2-start-status" role="status" aria-live="polite" hidden></p>
+<p role="alert" id="ra2-save-alert" hidden></p>
+<button id="ra2-reset" type="button" hidden>返回版本选择</button>
+<button class="menu-button launch-button edition-start" id="edition-start" type="button" disabled>启动游戏</button>
+<section class="folder-selection manifest-only" aria-label="游戏资源清单">
+<h2>读取游戏资源清单</h2>
+<form hidden id="manifest-form" class="zip-form"><label for="manifest-url">资源清单 URL</label><div><input id="manifest-url" type="url" placeholder="https://example.com/manifest.json" required><button id="load-manifest">读取清单</button></div><label for="remote-profile">资源分组</label> <select id="remote-profile" aria-label="资源分组"></select></form>
+<label hidden class="cache-choice"><input id="cache-resources" type="checkbox" checked> 缓存资源，下次直接开始</label>
+<div id="folder-selected" hidden><div class="folder-name" id="folder-name" hidden></div><div class="folder-meta" id="folder-meta" hidden></div></div>
+<button class="menu-button launch-button" id="start" type="button" disabled><span id="start-label">开始游戏</span></button>
+<div class="import-controls"><button id="cancel-import" class="retry" type="button" hidden>取消加载</button><button id="retry-import" class="retry" type="button" hidden>重试加载</button><button id="retry-cache" class="retry" type="button" hidden>重试缓存</button></div>
+</section>
+<div id="button-caption"></div>
+<div class="progress-area" id="progress-area" hidden>
+<div id="total-progress-area" hidden>
+<div class="progress-copy"><span id="total-progress-detail"></span><span id="total-progress-percent">0%</span></div>
+<div class="progress-track" role="progressbar" aria-label="首批资源总进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="total-progress"><div class="progress-fill" id="total-progress-fill"></div></div>
+</div>
+<div class="progress-track" role="progressbar" aria-label="游戏加载进度" aria-valuemin="0"
+aria-valuemax="100" aria-valuenow="0" id="progress">
+<div class="progress-fill" id="progress-fill"></div>
+</div>
+<div class="progress-copy"><span id="progress-detail"></span><span id="progress-percent">0%</span>
+</div>
+</div>
+<div class="feedback" id="feedback" role="status" aria-live="polite"></div>
+<details class="error-details" id="error-details" hidden>
+<summary>查看详细信息</summary>
+<pre id="error-message"></pre>
+</details><button class="retry" id="retry" type="button" hidden>重新加载页面</button>
+</div>
+<footer class="footer">
+<div class="environment" id="environment"><span class="dot"></span><span
+id="environment-label">正在准备</span></div>
+<details class="help" id="guide">
+<summary>游戏资源 / 帮助</summary>
+<div class="help-copy">
+<p>选择《尤里的复仇》安装文件夹或 ZIP；不支持安装程序、加密、分卷和 ZIP64。下载失败可保存到本机再导入。</p>
+<p>资源只在浏览器本机使用，不会上传或修改。</p>
+<p>需要支持 WebGPU 的桌面浏览器。支持单机、音效和音乐；联机需要可用的联机网关。</p>
+<p><label for="gateway-address">联机网关地址（可选）</label><br>
+<input id="gateway-address" type="url" placeholder="https://gateway.example.com"
+autocomplete="off" spellcheck="false" aria-describedby="gateway-status"></p>
+<p id="gateway-status" role="status">互联网对战默认使用上游网关。可填写其他兼容的网关地址。</p>
+</div>
+</details>
+</footer>
+<div class="edition">YR WEB · 非官方修改版，基于 VERA20K</div>
+</div>
+<aside class="disclaimer" aria-label="免责声明"><strong>免责声明：</strong>
+<p>当前红警项目基于 <a href="https://github.com/YuriPlanet/vera20k" target="_blank" rel="noopener noreferrer">VERA20k</a> 开源项目实现，与 Electronic Arts Inc. 没有任何关联。所有权利均归其各自所有者所有。</p>
+<p>项目源码：<a href="https://github.com/iamapig120/vera20k/tree/939b0bde7cb325ef0ddddb9d813737b2ff6e20ac" target="_blank" rel="noopener noreferrer">VERA20k 网页版</a> · <a href="https://github.com/iamapig120/vera20k/tree/web-preview-source" target="_blank" rel="noopener noreferrer">本站集成源码</a></p>
+</aside>
+</main>
+<div id="game" aria-label="尤里的复仇游戏画面"><span id="fullscreen-status" role="status"></span></div>
+<aside id="storage-tools" aria-label="本机数据">
+<details id="storage-panel">
+<summary>本机数据 / 备份</summary>
+<div class="storage-actions"><span id="storage-status" role="status">正在准备本机数据…</span><button
+id="export-data" type="button" disabled>导出备份</button><button id="import-data" type="button"
+disabled>导入备份</button><button id="retry-storage" type="button" hidden>重试读取与保存</button><button
+id="clear-cache" type="button">清除资源缓存</button><input id="backup-file" type="file"
+accept="application/json,.json" hidden></div><div class="storage-actions" id="prior-backup-panel" hidden><label>旧版存档备份
+<select id="prior-layout" aria-label="选择旧版存档格式"></select></label>
+<button id="export-prior-layout" type="button">导出旧版数据（不迁移）</button></div>
+</details>
+</aside>
+<section id="runtime-panel" class="runtime-overlay" role="dialog" aria-modal="true" aria-label="加载游戏资源" hidden><p id="runtime-message" role="status"></p><button id="runtime-retry" type="button" hidden>重试</button><button id="runtime-cancel" type="button">取消 / 跳过</button></section>
+<div id="status" aria-hidden="true"></div>
+<script src="./storage.js?v=5a4ef6f8d2448f84"></script>
+<script type="module">try{if(typeof globalThis.createVeraStorage!=="function")throw Error("Storage module unavailable");globalThis.VeraStorage=globalThis.createVeraStorage("vera20k-web-layout-c3475e7d",{migrateLegacy:false});await import("./launcher.4d57c84d622f7e17.js");}catch(error){const note=document.getElementById("current-bootstrap-error");note.hidden=false;note.textContent="新版准备失败，已停止继续启动。请刷新页面重试。\n"+String(error.message||error);const start=document.getElementById("start");if(start)start.disabled=true;}</script>
+<script src="./lobby.js?v=c6f26627f5856fe0ac91b93b"></script>
+<script src="./network.js?v=c6f26627f5856fe0ac91b93b"></script>
+
+<script type="module" src="./edition-picker.8abdc76fb7970352.js"></script>
+</body>
+
+</html>

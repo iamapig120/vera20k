@@ -166,10 +166,13 @@ fn scan_catalog_availability(
         let wav = (!entry.sound.is_empty())
             .then(|| assets.get_ref(&format!("{}.wav", entry.sound)))
             .flatten();
-        entry.available = wav.is_some();
+        let remote =
+            crate::assets::deferred_assets::music_metadata(&format!("{}.wav", entry.sound));
+        entry.available = wav.is_some() || remote.is_some();
         entry.duration_seconds = wav
             .and_then(crate::assets::wav_file::WavFile::parse)
             .and_then(|wav| wav.native_duration_seconds())
+            .or_else(|| remote.map(|metadata| metadata.duration_seconds))
             .unwrap_or(0);
     }
 }

@@ -110,7 +110,9 @@ pub(super) fn controls(
             {
                 let y = 252 + i as i32 * 24;
                 check(&mut row, left, x, y);
-                check(&mut row, right_id, right, y);
+                if Setting::Checkbox(right_id).available() {
+                    check(&mut row, right_id, right, y);
+                }
             }
             heading(&mut row, "VERA:DebugHeading", 377);
             for (i, id) in [

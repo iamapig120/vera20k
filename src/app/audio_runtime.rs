@@ -325,6 +325,17 @@ impl AppAudioRuntime {
         main: &mut crate::sim::rng::MainRngDraws,
     ) {
         self.service_audio_outputs(wall_ms, paused);
+        if catalog
+            .and_then(|c| c.index())
+            .is_some_and(|index| index.is_deferred())
+            && self
+                .sfx_player
+                .as_ref()
+                .is_some_and(SfxPlayer::has_pending_audio)
+        {
+            crate::assets::deferred_assets::request_audio();
+            return;
+        }
         let retained = main.clone();
         let mut draw_main =
             crate::audio::sfx::PlaybackDraws::new(move |low, high| retained.ranged(low, high));

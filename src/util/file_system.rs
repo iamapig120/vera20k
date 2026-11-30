@@ -253,6 +253,10 @@ mod memory {
         directories().retain(|dir| !dir.starts_with(&path) || dir == Path::new("/"));
         before - files.len()
     }
+    /// Apply a retained deletion without issuing a new persistence notice.
+    pub fn restore_deleted_file(path: impl AsRef<Path>) {
+        files().remove(&key(path.as_ref()));
+    }
     pub fn read_shared(path: impl AsRef<Path>) -> io::Result<Arc<[u8]>> {
         files()
             .get(&key(path.as_ref()))
@@ -413,6 +417,18 @@ mod memory {
 
 #[cfg(all(test, tests_util, feature = "wasm"))]
 mod tests {
+    #[test]
+    fn restored_deletion_overrides_import_without_rewriting_other_files() {
+        let path = "/retail/compat-deleted.ini";
+        let keep = "/saves/compat-keep.bin";
+        super::memory::import_file(path, b"imported".to_vec());
+        super::memory::restore_file(keep, b"save".to_vec(), 1234);
+        super::memory::restore_deleted_file(path);
+        super::memory::restore_deleted_file(path);
+        assert!(super::memory::read(path).is_err());
+        assert_eq!(super::memory::read(keep).unwrap(), b"save");
+    }
+
     use super::memory;
 
     #[test]

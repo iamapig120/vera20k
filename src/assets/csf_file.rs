@@ -191,6 +191,7 @@ impl CsfFile {
         // for the expansion). Adopt those as fallbacks: a label ra2.csf has
         // keeps its original value, missing ones answer from ra2md.csf.
         if crate::util::ra2_launch::enabled()
+            && !crate::util::ra2_launch::strict_web()
             && let Some(md_bytes) = lookup("ra2md.csf")
             && let Ok(md_table) = Self::from_bytes(md_bytes)
         {

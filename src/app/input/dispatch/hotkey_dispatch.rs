@@ -1120,7 +1120,7 @@ pub(crate) fn run_window_command(
         HotkeyCommand::LockCursor => crate::app::input::cursor::toggle_cursor_confinement(platform),
         // A capture keeps its fixed surface.
         HotkeyCommand::FullScreen if platform.capture_client_size.is_none() => {
-            let full_screen = platform.window.fullscreen().is_none();
+            let full_screen = !crate::app::App::is_full_screen(platform);
             crate::app::App::set_full_screen(platform, options_profile, full_screen);
         }
         HotkeyCommand::PerformanceStats => {

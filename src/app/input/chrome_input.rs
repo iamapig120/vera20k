@@ -158,7 +158,7 @@ pub(crate) struct ChromeNodes {
     /// before its buttons.
     bar_base: NodeId,
     /// Command `i`'s button, the thumb last.
-    pub(crate) command_bar: [NodeId; 12],
+    pub(crate) command_bar: [NodeId; 13],
 }
 
 /// What the sidebar's and the command bar's drawing reads of the chrome:
@@ -173,7 +173,7 @@ pub(crate) struct ChromePaintNodes {
     /// The bar's one part, its rail, caps and tiles.
     pub(crate) bar_parts: [NodeId; 1],
     /// Command `i`'s button, the thumb last.
-    pub(crate) bar_buttons: [NodeId; 12],
+    pub(crate) bar_buttons: [NodeId; 13],
 }
 
 impl ChromeNodes {

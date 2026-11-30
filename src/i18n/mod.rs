@@ -836,7 +836,30 @@ impl Subtags {
 /// ahead of the game's, and English answers labels neither has. Called by the
 /// one CSF loader and after a language change.
 pub fn apply(csf: &mut CsfFile) {
-    apply_catalog(&catalog(), csf, show_string_keys());
+    let catalog = catalog();
+    let show_keys = show_string_keys();
+    apply_catalog(&catalog, csf, show_keys);
+    if crate::util::ra2_launch::strict_web() {
+        install_web_ra2_campaign_captions(&catalog, csf, show_keys);
+    }
+}
+
+/// The common campaign page names YR's icon-specific tooltips. The base RA2
+/// table can supply the general animation captions; keep the original table and
+/// resolve the two missing aliases without consulting ra2md.csf.
+fn install_web_ra2_campaign_captions(catalog: &Catalog, csf: &mut CsfFile, show_keys: bool) {
+    for (caption, native, fallback) in [
+        ("STT:AlliedCampaignIcon", "STT:CampaignAnimAllied", "VERA:Ra2CampaignAlliedHelp"),
+        ("STT:SovietCampaignIcon", "STT:CampaignAnimSoviet", "VERA:Ra2CampaignSovietHelp"),
+    ] {
+        if show_keys {
+            csf.set_override(caption, &caption.to_ascii_uppercase());
+        } else if csf.get(caption).is_none()
+            && let Some(text) = csf.get(native).or_else(|| catalog.text(fallback)).map(str::to_owned)
+        {
+            csf.set_fallback(caption, &text);
+        }
+    }
 }
 
 fn apply_catalog(catalog: &Catalog, csf: &mut CsfFile, show_keys: bool) {
@@ -1402,6 +1425,22 @@ mod tests {
         let mut catalog = Catalog::new(vec![english, language(selected, file)]);
         catalog.selected = catalog.languages[1].clone();
         catalog
+    }
+
+    #[test]
+    fn web_ra2_campaign_captions_prefer_native_and_fill_missing_values() {
+        let catalog = catalog_with(
+            "zh-CN",
+            "[Language]\nName=Chinese\n[Strings]\nVERA:Ra2CampaignSovietHelp=苏军战役",
+        );
+        let mut csf = test_csf(&[("STT:CampaignAnimAllied", "Native Allied")]);
+        apply_catalog(&catalog, &mut csf, false);
+        install_web_ra2_campaign_captions(&catalog, &mut csf, false);
+        assert_eq!(csf.get("STT:AlliedCampaignIcon"), Some("Native Allied"));
+        assert_eq!(csf.get("STT:SovietCampaignIcon"), Some("苏军战役"));
+        let mut csf = test_csf(&[("STT:AlliedCampaignIcon", "Specific Allied")]);
+        install_web_ra2_campaign_captions(&catalog, &mut csf, false);
+        assert_eq!(csf.get("STT:AlliedCampaignIcon"), Some("Specific Allied"));
     }
 
     /// The AutoLoad result line ships in English with a `{count}` slot so the

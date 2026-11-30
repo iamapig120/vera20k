@@ -958,7 +958,7 @@ impl App {
         let mut dialog = launcher_dialog_from_profile(
             options_profile,
             labels,
-            platform.window.fullscreen().is_some(),
+            Self::is_full_screen(platform),
             performance_overlay.is_visible(),
             launcher_audio_available,
             displays,

@@ -571,6 +571,22 @@ pub(crate) fn is_md_startup_archive(name: &str) -> bool {
     core.ends_with("md") && core.len() > 2
 }
 
+fn blocks_strict_web_ra2(name: &str) -> bool {
+    crate::util::ra2_launch::strict_web() && md_only_web_resource(name)
+}
+
+fn md_only_web_resource(name: &str) -> bool {
+    let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    if file.eq_ignore_ascii_case("coopcampmd.ini") || file.eq_ignore_ascii_case("ra2md.csf") {
+        return true;
+    }
+    file.rsplit_once('.').is_some_and(|(_, extension)| {
+        extension.eq_ignore_ascii_case("mix")
+            && (is_md_startup_archive(file)
+                || file.get(..6).is_some_and(|prefix| prefix.eq_ignore_ascii_case("mapsmo")))
+    })
+}
+
 /// One startup archive that an install inspection could not mount.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArchiveIssue {
@@ -700,6 +716,109 @@ impl AssetManager {
 
     pub fn archive_names(&self) -> &ArchiveNames {
         &self.archive_names
+    }
+
+    /// Complete a verified bootstrap library before the first scenario. Sticky reads survive.
+    pub fn admit_initial_library(&mut self, next: Self) -> Result<(), AssetError> {
+        let fail = |detail: &str| AssetError::ParseError {
+            format: "initial resource stage".into(),
+            detail: detail.to_owned(),
+        };
+        if self.active_theater.is_some() || self.ini_roots != next.ini_roots {
+            return Err(fail(
+                "resource stage must precede theater activation and keep the INI roots",
+            ));
+        }
+        for name in [
+            self.ini_roots.rules(),
+            self.ini_roots.art(),
+            self.ini_roots.ai(),
+            self.ini_roots.sound(),
+            self.ini_roots.eva(),
+        ] {
+            if self.get_ref(name) != next.get_ref(name) {
+                return Err(fail("resource stage changed a process definition"));
+            }
+        }
+        let cache = self
+            .mix_file_cache
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        for (id, cached) in cache.iter() {
+            let loose = next.loose_files.values().find(|loose| {
+                loose
+                    .source_name
+                    .eq_ignore_ascii_case(&cached.source_archive)
+            });
+            let candidate = if let Some(loose) = loose {
+                loose.bytes()
+            } else {
+                next.lookup_index.get(id).and_then(|where_| {
+                    let archive = &next.archives[where_.archive_index];
+                    archive
+                        .name
+                        .eq_ignore_ascii_case(&cached.source_archive)
+                        .then(|| archive.archive.get_by_id(*id))
+                        .flatten()
+                })
+            };
+            if candidate != Some(cached.bytes.as_ref()) {
+                return Err(fail("resource stage changed a sticky file winner"));
+            }
+        }
+        drop(cache);
+        self.archives = next.archives;
+        self.archive_catalog = next.archive_catalog;
+        self.lookup_index = next.lookup_index;
+        self.loose_files = next.loose_files;
+        self.audio_pairs = next.audio_pairs;
+        Ok(())
+    }
+
+    /// Existing leaf data may not change when a bootstrap archive is completed.
+    pub fn validate_archive_expansion(
+        previous: Arc<[u8]>,
+        complete: Arc<[u8]>,
+    ) -> Result<(), AssetError> {
+        fn check(old: &MixArchive, full: &MixArchive, depth: usize) -> Result<(), AssetError> {
+            if depth > 8 {
+                return Err(AssetError::InvalidMixHeader {
+                    reason: "resource stage nesting exceeds eight levels".into(),
+                });
+            }
+            for entry in old.entries() {
+                let Some(next) = full.get_by_id(entry.id) else {
+                    return Err(AssetError::InvalidMixHeader {
+                        reason: "stage removed a bootstrap member".into(),
+                    });
+                };
+                let Some(bytes) = old.get_by_id(entry.id) else {
+                    return Err(AssetError::InvalidMixHeader {
+                        reason: "invalid bootstrap member bounds".into(),
+                    });
+                };
+                if KNOWN_NESTED_MIX_NAMES
+                    .iter()
+                    .any(|name| mix_hash(name) == entry.id)
+                {
+                    check(
+                        &MixArchive::from_bytes(bytes.to_vec())?,
+                        &MixArchive::from_bytes(next.to_vec())?,
+                        depth + 1,
+                    )?;
+                } else if bytes != next {
+                    return Err(AssetError::InvalidMixHeader {
+                        reason: "stage changed a bootstrap member".into(),
+                    });
+                }
+            }
+            Ok(())
+        }
+        check(
+            &MixArchive::from_shared(previous)?,
+            &MixArchive::from_shared(complete)?,
+            0,
+        )
     }
 
     /// Whether this game overlays a selected mod on the installation.
@@ -1149,6 +1268,44 @@ impl AssetManager {
             let Some(pair) = self.audio_pairs.first() else {
                 return Ok(None);
             };
+            if pair.bag.is_none()
+                && let (Some(idx), Some(bank)) =
+                    (&pair.idx, crate::assets::deferred_assets::bank_metadata())
+            {
+                let idx = self.selected_audio_ref(idx).ok_or_else(|| missing(idx))?;
+                let hash = crate::util::sha256::sha256_hex(idx.bytes);
+                if hash != bank.index_sha256 {
+                    return Err(AssetError::ParseError {
+                        format: "deferred audio index".into(),
+                        detail: "index metadata does not match the selected source".into(),
+                    });
+                }
+                let index =
+                    AudioIndex::from_idx_metadata(idx.bytes, bank.size).ok_or_else(|| {
+                        AssetError::ParseError {
+                            format: "audio.idx".into(),
+                            detail: "invalid deferred index".into(),
+                        }
+                    })?;
+                return Ok(Some(LoadedAudioIndex {
+                    additional_sources: Vec::new(),
+                    index,
+                    sources: AudioIndexSources {
+                        idx: AudioSourceIdentity {
+                            source_archive: idx.source_archive.to_owned(),
+                            entry_id: idx.entry_id,
+                            payload_len: idx.bytes.len(),
+                            source_sha256: hash,
+                        },
+                        bag: AudioSourceIdentity {
+                            source_archive: bank.source_archive,
+                            entry_id: mix_hash("audio.bag"),
+                            payload_len: bank.size,
+                            source_sha256: bank.sha256,
+                        },
+                    },
+                }));
+            }
             let (Some(idx), Some(bag)) = (&pair.idx, &pair.bag) else {
                 return Ok(None);
             };
@@ -1334,6 +1491,9 @@ impl AssetManager {
         name: &str,
         maximum: Option<usize>,
     ) -> Result<Option<ResolvedAssetFile<'_>>, AssetError> {
+        if blocks_strict_web_ra2(name) {
+            return Ok(None);
+        }
         if let Some(loose) = self.loose_asset(name) {
             let bytes = match maximum {
                 Some(maximum) => loose.bytes_bounded(maximum)?,
@@ -2091,7 +2251,7 @@ impl AssetManager {
             // `-ra2` reads only the base archive family. A broad prefix such
             // as `maps` also matches YR members (`mapsmd03`, `mapsmo03`); skip
             // those so they cannot enter the search path ahead of RA2 data.
-            if crate::util::ra2_launch::enabled() && is_md_startup_archive(file_name) {
+            if Self::skip_md_for_ra2(file_name) || blocks_strict_web_ra2(file_name) {
                 log::debug!("-ra2: skipping md wildcard archive {file_name}");
                 continue;
             }
@@ -2128,6 +2288,9 @@ impl AssetManager {
     }
 
     fn raw_relative_file_available(&self, relative: &str) -> bool {
+        if blocks_strict_web_ra2(relative) {
+            return false;
+        }
         self.install_roots()
             .any(|root| retail_enumerated_file(&root.join(relative)))
     }
@@ -2233,6 +2396,9 @@ impl AssetManager {
         policy: &mut StartupArchivePolicy<'_>,
     ) -> Result<bool, AssetError> {
         if Self::skip_md_for_ra2(name) {
+            if crate::util::ra2_launch::strict_web() {
+                return Ok(false);
+            }
             // Keep the MD member for the deferred fallback pass instead of
             // dropping it. De-duplicate: the same name can be probed twice.
             if !self.deferred_md_archives.iter().any(|n| n == name) {
@@ -2297,6 +2463,10 @@ impl AssetManager {
     }
 
     fn mount_named_archive(&mut self, name: &str, required: bool) -> Result<bool, AssetError> {
+        if blocks_strict_web_ra2(name) {
+            return Ok(false);
+        }
+
         match self.locate_named_archive(name) {
             Some(NamedArchiveLocation::Registered) => Ok(true),
             Some(NamedArchiveLocation::Loose(disk_path)) => {

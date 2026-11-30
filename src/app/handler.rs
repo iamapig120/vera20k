@@ -256,6 +256,15 @@ impl App {
         ZoomGeometry::new(width, height, percent, shape)
     }
 
+    /// Actual browser document state when the wrapper owns fullscreen.
+    pub(crate) fn is_full_screen(platform: &PlatformState) -> bool {
+        #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+        if let Some(active) = crate::web::host_fullscreen() {
+            return active;
+        }
+        platform.window.fullscreen().is_some()
+    }
+
     /// The Options page's Full Screen box: switch the window now. On macOS this
     /// is the system's own full screen with its menu bar and Dock hidden (see
     /// `initialize`). The resize that follows re-fits the menus and the zoom.
@@ -273,6 +282,10 @@ impl App {
         profile: &RetailOptionsProfile,
         full_screen: bool,
     ) {
+        #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+        if crate::web::set_host_fullscreen(full_screen) {
+            return;
+        }
         if !full_screen {
             // VERA: the game's own switch (the Options and Esc menu boxes, the
             // Full Screen key) leaves full screen to the launch window, not to
@@ -322,7 +335,7 @@ impl App {
         if platform.capture_client_size.is_some() {
             return;
         }
-        let full_screen = platform.window.fullscreen().is_some();
+        let full_screen = Self::is_full_screen(platform);
         #[cfg(target_os = "macos")]
         if !full_screen {
             show_menu_bar_and_dock_after_full_screen();
@@ -1510,13 +1523,14 @@ impl App {
                     crate::app::input::cursor::apply_cursor_confinement(&mut state.platform);
                 }
                 #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
-                crate::web::status(
-                    &self
-                        .state
-                        .as_ref()
-                        .and_then(|state| state.frontend.main_menu_shell_error.clone())
-                        .unwrap_or_else(|| crate::i18n::tr("VERA:EngineReady")),
-                );
+                {
+                    let error = self.state.as_ref()
+                        .and_then(|state| state.frontend.main_menu_shell_error.as_deref());
+                    crate::web::status(
+                        &error.map_or_else(|| crate::i18n::tr("VERA:EngineReady"), str::to_owned),
+                    );
+                    crate::web::startup_finished(error);
+                }
                 #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
                 if let (Some(error), Some(state)) = (browser_spawn_failure, self.state.as_mut()) {
                     Self::finish_browser_external_launch(state, Some(&error));
@@ -1889,6 +1903,14 @@ impl ApplicationHandler for App {
         }
 
         let Some(state) = &mut self.state else { return };
+        #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+        if super::remote_assets::pending()
+            && !matches!(&event, WindowEvent::RedrawRequested | WindowEvent::CloseRequested
+                | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
+                | WindowEvent::Focused(_) | WindowEvent::Occluded(_))
+        {
+            return;
+        }
         crate::app::state::sync_cursor_space(
             &state.renderer,
             &state.frontend.screen,
@@ -2624,6 +2646,11 @@ impl ApplicationHandler for App {
             if Self::poll_network_goodbye(state, event_loop)
                 || Self::close_after_graphics_loss(state, event_loop)
             {
+                return;
+            }
+            #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+            if super::remote_assets::pump(state) {
+                event_loop.set_control_flow(ControlFlow::Wait);
                 return;
             }
             Self::follow_window_full_screen(

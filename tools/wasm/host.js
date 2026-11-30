@@ -13,6 +13,7 @@ const fullscreen = $('#fullscreen');
 const diagnostics = $('#diagnostics');
 const drop = $('#drop');
 const start = $('#start');
+const startRa2 = $('#start-ra2');
 const canvas = $('#game');
 const launcher = $('#launcher');
 const hud = $('#hud');
@@ -23,8 +24,8 @@ const steps = { browser: $('#step-browser'), folder: $('#step-folder'), start: $
 // Ignore executable installers and development metadata. The same formats
 // may also appear in nested game resource folders.
 const RESOURCE = /\.(mix|mmx|yrm|map|ini|pkt|csf|fnt|wav|aud|shp|pal|vxl|hva|tmp|pcx|bik)$/i;
-// Red Alert 2's own map archive: the engine never mounts it, so it would only hold memory.
-const UNUSED = /^multi\.mix$/i;
+// Only RA2 mounts the original multiplayer-map archive.
+const RA2_MAPS = /^multi\.mix$/i;
 
 const TEXT = {
     en: {
@@ -32,7 +33,7 @@ const TEXT = {
         browserTitle: 'Check browser', folderTitle: 'Import game files', startTitle: 'Start game',
         dropHint: 'Drop your game folder here', dropSub: 'or click to choose it',
         manifest: 'GAME FILES', filesLabel: 'Files', present: 'found', absent: 'missing',
-        pick: 'Choose game folder', start: 'Start game',
+        pick: 'Choose game folder', start: 'Start Yuri’s Revenge', startRa2: 'Start original Red Alert 2',
         engineLoading: 'Loading engine…',
         browserReady: 'Engine ready. Choose your Yuri’s Revenge folder.',
         insecure: 'Open this page over HTTPS or from localhost; WebGPU needs a secure page.',
@@ -76,7 +77,7 @@ const TEXT = {
         browserTitle: '检查浏览器', folderTitle: '导入游戏资源', startTitle: '开始游戏',
         dropHint: '把游戏文件夹拖到这里', dropSub: '或点击此处选择',
         manifest: '游戏资源', filesLabel: '文件', present: '已找到', absent: '缺失',
-        pick: '选择游戏文件夹', start: '开始游戏',
+        pick: '选择游戏文件夹', start: '启动尤里的复仇', startRa2: '启动原版红色警戒2',
         engineLoading: '正在加载引擎…',
         browserReady: '引擎已就绪，请选择《尤里的复仇》游戏文件夹',
         insecure: '请通过 HTTPS 或 localhost 打开本页；WebGPU 需要安全页面。',
@@ -218,7 +219,16 @@ function showManifest(top, total = '—') {
     fileTotal.textContent = total;
 }
 // The red plate always marks the next thing to do.
+function canStartRa2() {
+    if (typeof engine.start_ra2 !== 'function') return false;
+    const names = new Set(selection.map(([path]) => path.toLowerCase()));
+    return ['ra2.mix', 'ra2md.mix', 'language.mix', 'multi.mix'].every(name => names.has(name));
+}
+
 function ready(canStart) {
+    const ra2Available = canStart && canStartRa2();
+    startRa2.disabled = !ra2Available;
+    startRa2.hidden = !ra2Available;
     start.disabled = !canStart;
     start.classList.toggle('primary', canStart);
     pick.classList.toggle('primary', !canStart && resume.hidden);
@@ -259,6 +269,7 @@ async function finishExit() {
         launcher.classList.remove('leaving');
         launcher.hidden = false;
         start.disabled = true;
+    startRa2.disabled = true;
         $('#local-replays').open = true;
     }
     if (storageFailed) { say(hud, 'exitSaveFailed'); return; }
@@ -428,9 +439,9 @@ function choose(entries) {
     selection = entries
         .filter(([path]) => path.startsWith(root))
         .map(([path, file]) => [path.slice(root.length), file])
-        .filter(([path]) => RESOURCE.test(path) && !UNUSED.test(path));
+        .filter(([path]) => RESOURCE.test(path));
 
-    if (!selection.length) {
+    if (!selection.some(([path]) => !RA2_MAPS.test(path))) {
         showManifest(null);
         setFolder('err', 'noFiles');
         setStatus('err', 'noFiles');
@@ -505,7 +516,9 @@ async function dropped(items) {
     return out;
 }
 
-async function launch() {
+async function launch(ra2 = false) {
+    if (started || start.disabled || (ra2 && !canStartRa2())) return;
+    const files = ra2 ? selection : selection.filter(([path]) => !RA2_MAPS.test(path));
     // Requested inside the click, before any await. Full screen puts the page edge at the screen
     // edge, so edge scrolling works; the engine keeps drawing its own cursor.
     if (fullscreen.checked && !document.fullscreenElement) {
@@ -519,17 +532,18 @@ async function launch() {
         try { prepare_audio(); } catch (error) { show(TEXT[lang].audioUnavailable(error)); }
         progress.hidden = false;
         const bar = progress.firstElementChild;
-        const total = selection.reduce((sum, [, file]) => sum + file.size, 0) || 1;
+        const total = files.reduce((sum, [, file]) => sum + file.size, 0) || 1;
         let done = 0;
-        for (const [index, [path, file]] of selection.entries()) {
-            setStatus('busy', 'importing', index + 1, selection.length, path);
+        for (const [index, [path, file]] of files.entries()) {
+            setStatus('busy', 'importing', index + 1, files.length, path);
             import_file(path, new Uint8Array(await file.arrayBuffer()));
             done += file.size;
             bar.style.width = `${(100 * done / total).toFixed(1)}%`;
         }
         // The engine began fetching its first fonts when it loaded.
         await fonts_ready();
-        start_game(canvas, show);
+        if (ra2) engine.start_ra2(canvas, show);
+        else start_game(canvas, show);
         started = true;
         launcher.classList.add('leaving');
         setTimeout(() => { if (!exiting || !replayFallback) launcher.hidden = true; }, 400);
@@ -631,7 +645,8 @@ try {
                 }
             } catch (error) { folderError(error); }
         });
-        start.addEventListener('click', launch);
+        start.addEventListener('click', () => launch());
+        startRa2.addEventListener('click', () => launch(true));
     }
 } catch (error) {
     setStep(steps.browser, 'error');

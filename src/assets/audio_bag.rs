@@ -112,6 +112,7 @@ pub struct AudioIndex {
     entries: Vec<AudioBagEntry>,
     /// Backing files, retained independently: offsets stay relative to their BAG.
     bag_data: Vec<Vec<u8>>,
+    deferred_bag_len: Option<usize>,
     /// Parallel to entries; constructed by parsing or the sole merge owner below.
     entry_bags: Vec<usize>,
     layout: IndexLayout,
@@ -129,6 +130,16 @@ impl AudioIndex {
     /// Returns `None` if the idx is malformed or has an unsupported version.
     pub fn from_idx_bag(idx_data: &[u8], bag_data: Vec<u8>) -> Option<Self> {
         Self::parse(idx_data, bag_data, IndexLayout::Stock)
+    }
+
+    /// Index admission is independent of the bank payload. Playback waits for its source stage.
+    pub fn from_idx_metadata(idx_data: &[u8], bag_len: usize) -> Option<Self> {
+        let mut index = Self::parse(idx_data, Vec::new(), IndexLayout::Stock)?;
+        index.deferred_bag_len = Some(bag_len);
+        Some(index)
+    }
+    pub fn is_deferred(&self) -> bool {
+        self.deferred_bag_len.is_some()
     }
 
     /// Installed Ares AudioBag::Open1005AA00, selected by Audio_Load4011C0.
@@ -209,6 +220,7 @@ impl AudioIndex {
             id: next_index_id(),
             entries,
             bag_data: vec![bag_data],
+            deferred_bag_len: None,
             entry_bags: vec![0; entry_count],
             layout,
         })
@@ -233,6 +245,7 @@ impl AudioIndex {
             entries,
             entry_bags,
             bag_data: files,
+            deferred_bag_len: None,
             layout: IndexLayout::Ares,
         }
     }
@@ -281,6 +294,9 @@ impl AudioIndex {
 
     /// Exact binary search by uppercase name.
     fn get_exact(&self, name: &str) -> Option<(&AudioBagEntry, &[u8])> {
+        if self.is_deferred() {
+            return None;
+        }
         let idx = self.find_sample_index(name)?;
         let entry = &self.entries[idx];
         let start = entry.offset as usize;

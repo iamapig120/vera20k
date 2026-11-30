@@ -149,8 +149,8 @@ pub(crate) struct RetailOptionsProfile {
     pub(crate) sidebar_columns: crate::ui::main_menu_dialogs::options::SidebarColumns,
     /// `[VERA] YROriginalStyle=`: whether the startup splash, the menu movie,
     /// the offline Skirmish background and the LAN/WOL lobby backgrounds use
-    /// Yuri's Revenge's art. Off by default, so new profiles show Red Alert
-    /// 2's. Only those surfaces read it; see
+    /// Yuri's Revenge's art. This fork defaults to YR; explicit saved choices
+    /// still win. Only those surfaces read it; see
     /// [`LauncherCheckboxId::YrOriginalStyle`](crate::ui::main_menu_dialogs::options::LauncherCheckboxId::YrOriginalStyle).
     pub(crate) yr_original_style: bool,
     /// `[VERA] SkipIntro=`: start straight at the main menu, without the logo
@@ -449,7 +449,7 @@ impl Default for RetailOptionsProfile {
             original_shape: false,
             sidebar: crate::ui::main_menu_dialogs::options::SidebarSize::Normal,
             sidebar_columns: crate::ui::main_menu_dialogs::options::SidebarColumns::Two,
-            yr_original_style: false,
+            yr_original_style: true,
             skip_intro: false,
             show_string_keys: false,
             mouse_wheel_zoom: false,
@@ -1858,7 +1858,7 @@ ScoreVolume=0.3\nIsScoreShuffle=yes\nSoundLatency=4\nInGameMusic=no\n[VERA]\nZoo
             defaults.retained_profile.sidebar_columns,
             SidebarColumns::Two
         );
-        assert!(!defaults.retained_profile.yr_original_style);
+        assert!(defaults.retained_profile.yr_original_style);
         // Shift + left click queues one copy, as in gamemd, until it is ticked.
         assert!(!defaults.retained_profile.shift_queue);
         // The retail minimum-player gate stays until SoloSkirmish= is enabled.
@@ -1877,7 +1877,7 @@ ScoreVolume=0.3\nIsScoreShuffle=yes\nSoundLatency=4\nInGameMusic=no\n[VERA]\nZoo
         assert_eq!(load.retained_profile.zoom, Zoom::Percent(200));
         assert!(load.retained_profile.original_shape);
         assert_eq!(load.retained_profile.sidebar, SidebarSize::Large);
-        assert!(!load.retained_profile.yr_original_style);
+        assert!(load.retained_profile.yr_original_style);
         assert!(!load.retained_profile.skip_intro);
         assert!(load.retained_profile.shift_queue);
         assert!(load.retained_profile.solo_skirmish);
@@ -2482,32 +2482,18 @@ ScoreVolume=0.3\nIsScoreShuffle=yes\nSoundLatency=4\nInGameMusic=no\n[VERA]\nZoo
     }
 
     #[test]
-    fn yr_original_style_defaults_to_ra2_and_reads_only_its_own_key() {
-        let defaults = load_snapshot(&RetailStartupOptions::default(), b"[VERA]\n");
-        assert!(
-            !defaults.retained_profile.yr_original_style,
-            "unchecked Original YR Style selects the default RA2 look"
-        );
-
-        for value in ["yes", "no"] {
-            let ignored = load_snapshot(
-                &RetailStartupOptions::default(),
-                format!("[VERA]\nRA2Look={value}\n").as_bytes(),
-            );
-            assert!(
-                !ignored.retained_profile.yr_original_style,
-                "RA2Look={value} must not affect the default"
-            );
+    fn yr_original_style_defaults_to_yr_and_reads_only_its_own_key() {
+        use crate::ui::main_menu_dialogs::options::{LauncherCheckboxId, LauncherOptionsValues};
+        let startup = RetailStartupOptions::default();
+        assert!(RetailOptionsLoad::without_settings(&startup).retained_profile.yr_original_style);
+        assert!(LauncherOptionsValues::default()[LauncherCheckboxId::YrOriginalStyle]);
+        for ini in ["", "[Video]\nScreenWidth=800\n", "[VERA]\n", "[VERA]\nRA2Look=no\n"] {
+            assert!(load_snapshot(&startup, ini.as_bytes()).retained_profile.yr_original_style);
         }
-
-        let explicit_new_key = load_snapshot(
-            &RetailStartupOptions::default(),
-            b"[VERA]\nYROriginalStyle=yes\n",
-        );
-        assert!(
-            explicit_new_key.retained_profile.yr_original_style,
-            "the YR-original preference must be read from its own key"
-        );
+        for (choice, enabled) in [("yes", true), ("no", false)] {
+            let ini = format!("[VERA]\nYROriginalStyle={choice}\n");
+            assert_eq!(load_snapshot(&startup, ini.as_bytes()).retained_profile.yr_original_style, enabled);
+        }
     }
 
     /// RA2 Mode comes from its own key and is saved under it, and saving

@@ -131,6 +131,7 @@ pub struct MusicPlayer {
     /// The track was playing on a device that went away: it reads as finished.
     track_cut: bool,
     current_player: Option<Player>,
+    pending_remote: Option<String>,
     volume: f64,
     /// The Theme stream's own `+0x10` interp (`stream+0x14 -> +0x10`), built
     /// by the stream constructor at rate `0x10624D` (1000 ms from full to
@@ -228,6 +229,7 @@ impl MusicPlayer {
             health: Default::default(),
             track_cut: false,
             current_player: None,
+            pending_remote: None,
             volume: DEFAULT_SCORE_VOLUME,
             own: VolumeInterp::new(VOLUME_SCALE, 0),
             focus_output_scale: 1.0,
@@ -245,6 +247,9 @@ impl MusicPlayer {
         if self.held {
             return MusicOutputState::Held;
         }
+        if self.pending_remote.is_some() {
+            return MusicOutputState::Playing;
+        }
         match self.current_player.as_ref() {
             Some(player) if player.empty() || self.track_cut => MusicOutputState::Finished,
             Some(_) if self.own.moving() => MusicOutputState::Ramping,
@@ -259,9 +264,17 @@ impl MusicPlayer {
         if self.held {
             return false;
         }
+        if let Some(name) = prepared.deferred_name.as_ref() {
+            self.stop();
+            self.pending_remote = Some(name.clone());
+            self.own.set_target_immediate(VOLUME_SCALE);
+            self.own.tick(0);
+            return true;
+        }
         let Some(sample_rate) = NonZero::new(prepared.sample_rate) else {
             return false;
         };
+        self.pending_remote = None;
         if let Some(player) = self.current_player.take() {
             player.stop();
         }
@@ -286,9 +299,26 @@ impl MusicPlayer {
         if self.held {
             return;
         }
+        self.pending_remote = None;
         if let Some(player) = self.current_player.take() {
             player.stop();
         }
+    }
+
+    pub(crate) fn pending_remote(&self) -> Option<&str> {
+        self.pending_remote.as_deref()
+    }
+    pub(crate) fn fulfill_remote(&mut self, name: &str, bytes: std::sync::Arc<[u8]>) -> bool {
+        if self.held || self.pending_remote.as_deref() != Some(name) {
+            return false;
+        }
+        let stem = name.strip_suffix(".WAV").unwrap_or(name);
+        let file = crate::assets::mix_archive::SharedBytes::from(bytes);
+        let Some(prepared) = PreparedTrack::streamed(stem, &file) else {
+            return false;
+        };
+        self.pending_remote = None;
+        self.submit(prepared)
     }
 
     /// Every movie takes the hold (`0x005BF580`, full-screen `0x005BEE0D`)

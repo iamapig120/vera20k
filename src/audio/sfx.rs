@@ -1399,6 +1399,9 @@ fn open_sfx_sink() -> Result<SfxOutput, String> {
 }
 
 impl SfxPlayer {
+    pub(crate) fn has_pending_audio(&self) -> bool {
+        !self.pending.is_empty() || !self.coordinate_requests.is_empty()
+    }
     /// Create a new SfxPlayer. Returns None if audio output cannot be opened.
     pub fn new() -> Option<Self> {
         #[cfg(not(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")))]

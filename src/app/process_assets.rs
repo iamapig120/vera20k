@@ -1280,8 +1280,11 @@ impl ProcessAssets {
             compared.push("langrule.ini");
         }
         compared.extend(modes.iter().map(|mode| mode.override_file.as_str()));
-        compared
-            .push(crate::app::frontend::skirmish_session::cooperative::COOPERATIVE_CAMPAIGN_INI);
+        if !crate::util::ra2_launch::strict_web() {
+            compared.push(
+                crate::app::frontend::skirmish_session::cooperative::COOPERATIVE_CAMPAIGN_INI,
+            );
+        }
         // VERA: a mod's theater INIs and tiles are its game. The original
         // game's are kept apart (`terrain_files`): they change no match whose
         // map names only tiles the original game has.
@@ -1359,12 +1362,16 @@ impl ProcessAssets {
                     .unwrap_or_else(IniFile::empty)
             })
             .collect();
-        let cooperative = select_ini(
-            assets,
-            crate::app::frontend::skirmish_session::cooperative::COOPERATIVE_CAMPAIGN_INI,
-        )
-        .ok()
-        .map(|selected| selected.ini);
+        let cooperative = if crate::util::ra2_launch::strict_web() {
+            None
+        } else {
+            select_ini(
+                assets,
+                crate::app::frontend::skirmish_session::cooperative::COOPERATIVE_CAMPAIGN_INI,
+            )
+            .ok()
+            .map(|selected| selected.ini)
+        };
         self.native_ini_hashes = Some(crate::rules::native_ini_hash::NativeIniHashes::compute(
             rules.selected_rules_root(),
             &mode_inis,
@@ -1477,6 +1484,50 @@ impl ProcessAssets {
     /// Shared borrow while the manager is home (`Available`).
     pub(crate) fn manager(&self) -> Option<&AssetManager> {
         self.manager.as_ref()
+    }
+
+    pub(crate) fn has_deferred_audio(&self) -> bool {
+        self.audio_catalog
+            .as_ref()
+            .and_then(|c| c.index())
+            .is_some_and(|i| i.is_deferred())
+    }
+
+    /// The initial readiness stage keeps the process definitions and sticky file cache.
+    pub(crate) fn complete_initial_library(
+        &mut self,
+        root: &std::path::Path,
+        audio: bool,
+    ) -> Result<(), String> {
+        let mut next = self.reconstruct_manager(root).map_err(|e| e.to_string())?;
+        next.register_neutral_archives()
+            .map_err(|e| e.to_string())?;
+        let audio_index = if audio {
+            let loaded = next
+                .load_audio_index()
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| "completed sound bank is missing".to_owned())?;
+            let original = self
+                .audio_catalog
+                .as_ref()
+                .and_then(|c| c.index.as_ref())
+                .ok_or_else(|| "no frozen audio index".to_owned())?;
+            if loaded.sources != original.sources || loaded.index.is_deferred() {
+                return Err("sound bank completion changed the selected sources".into());
+            }
+            Some(loaded)
+        } else {
+            None
+        };
+        self.manager
+            .as_mut()
+            .ok_or_else(|| "asset manager is currently leased".to_owned())?
+            .admit_initial_library(next)
+            .map_err(|e| e.to_string())?;
+        if let Some(index) = audio_index {
+            self.audio_catalog.as_mut().unwrap().index = Some(index);
+        }
+        Ok(())
     }
 
     /// Field-level split borrow for a scenario rescan: the scan registers loose

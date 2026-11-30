@@ -22,6 +22,18 @@ pub const COMMAND_NAMES: [&str; 11] = [
     "Cheer",
 ];
 
+/// Browser-only command appended by the frontend, never an INI command.
+pub(crate) const FULLSCREEN_COMMAND: usize = COMMAND_NAMES.len();
+pub(crate) const FULLSCREEN_GADGET_ID: u16 = 0x3F00;
+
+pub(crate) fn append_fullscreen_slot(layout: CommandBarLayout, slots: &mut Vec<Option<usize>>) {
+    // Preserve every authored hole (unknown, duplicate or missing-art token).
+    // A collapsed or narrow bar never truncates the existing retail buttons.
+    if layout.slot(slots.len()).is_some() {
+        slots.push(Some(FULLSCREEN_COMMAND));
+    }
+}
+
 /// UIMD.INI maps command identities to slots, rather than numbering artwork
 /// by slot. `674650` reads `ButtonList` into 0x200 bytes and gives each
 /// `strtok(",")` token the next slot; the name search `6CFCC0` is an exact
@@ -209,6 +221,26 @@ mod tests {
             read_button_list(ini.section_or_empty("AdvancedCommandBar")),
             [None, None, Some(4), None, Some(0)]
         );
+    }
+    #[test]
+    fn fullscreen_uses_first_slot_after_the_authored_sequence_without_inserting() {
+        let layout = |width, open| {
+            CommandBarLayout::new([width, 600], 168, [28, 32], [52, 32], [28, 32], open).unwrap()
+        };
+        let ini = crate::rules::ini_parser::IniFile::from_str(
+            "[AdvancedCommandBar]\nButtonList=Team01,wrong,Team01,Deploy,unused\n",
+        );
+        let old = read_button_list(ini.section_or_empty("AdvancedCommandBar"));
+        assert_eq!(old, [None, None, Some(0), Some(4), None]);
+        let mut roomy = old.clone();
+        append_fullscreen_slot(layout(800, true), &mut roomy);
+        assert_eq!(&roomy[..old.len()], &old);
+        assert_eq!(roomy.last(), Some(&Some(FULLSCREEN_COMMAND)));
+        for control in [layout(480, true), layout(800, false)] {
+            let mut unchanged = old.clone();
+            append_fullscreen_slot(control, &mut unchanged);
+            assert_eq!(unchanged, old);
+        }
     }
     #[test]
     fn original_800_by_600_command_bar_layout() {

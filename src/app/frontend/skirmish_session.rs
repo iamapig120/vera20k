@@ -965,14 +965,19 @@ impl MultiplayerShellRuntime {
         defaults: SkirmishGlobalDefaults,
     ) -> Self {
         let mut scenario_rng = SimRng::new(u64::from(seed));
-        let cooperative_registry = assets
-            .map(CooperativeRegistry::from_assets)
-            .transpose()
-            .unwrap_or_else(|err| {
-                log::warn!("Could not load Cooperative campaign registry: {err}");
-                None
-            })
-            .unwrap_or_default();
+        let cooperative_registry = if crate::util::ra2_launch::strict_web() {
+            // CoopCampMD is a YR registry, absent from the base-only Web launch.
+            CooperativeRegistry::default()
+        } else {
+            assets
+                .map(CooperativeRegistry::from_assets)
+                .transpose()
+                .unwrap_or_else(|err| {
+                    log::warn!("Could not load Cooperative campaign registry: {err}");
+                    None
+                })
+                .unwrap_or_default()
+        };
         let cooperative_progress =
             CooperativeProgressState::construct(&cooperative_registry, &mut scenario_rng)
                 .unwrap_or_else(|err| {

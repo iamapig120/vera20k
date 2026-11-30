@@ -2,6 +2,7 @@
 //! actions.
 
 use super::*;
+use crate::ui::sidebar::command_bar::{FULLSCREEN_COMMAND, FULLSCREEN_GADGET_ID};
 use crate::app::PlatformState;
 use crate::app::audio_runtime::AppAudioRuntime;
 use crate::app::diagnostics::state::DiagnosticsState;
@@ -27,7 +28,7 @@ use crate::app::renderer_state::RendererState;
 /// scenario the sidebar stays shown and its hidden branch has no effect.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct CommandBarPlaces {
-    pub(crate) rects: [Option<Rect>; 12],
+    pub(crate) rects: [Option<Rect>; 13],
     pub(crate) thumb_id: u16,
 }
 
@@ -77,7 +78,7 @@ fn places_for(
             } else {
                 slots
                     .iter()
-                    .position(|id| *id == Some(command))
+                    .position(|id| *id == Some(if command == 12 { FULLSCREEN_COMMAND } else { command }))
                     .and_then(|slot| layout.slot(slot))
             }
         })?;
@@ -93,16 +94,16 @@ fn places_for(
 /// The command bar's buttons under `bar`, each also the picture it draws:
 /// command `i` is `0xD6 + i`, Team01..03 take both buttons (0x55), the rest
 /// the left (5); the thumb is last.
-pub(super) fn build(gui: &mut Gui, bar: NodeId) -> Result<[NodeId; 12], Refused> {
-    let mut nodes = [bar; 12];
+pub(super) fn build(gui: &mut Gui, bar: NodeId) -> Result<[NodeId; 13], Refused> {
+    let mut nodes = [bar; 13];
     for (command, node) in nodes.iter_mut().enumerate() {
-        let id = if command == 11 { 0xF0 } else { 0xD6 + command as u16 };
+        let id = match command { 11 => 0xF0, 12 => FULLSCREEN_GADGET_ID, _ => 0xD6 + command as u16 };
         *node = drawn_button(gui, bar, id, if command < 3 { BOTH } else { LEFT })?;
     }
     Ok(nodes)
 }
 
-pub(super) fn sync(gui: &mut Gui, nodes: &[NodeId; 12], places: &CommandBarPlaces) {
+pub(super) fn sync(gui: &mut Gui, nodes: &[NodeId; 13], places: &CommandBarPlaces) {
     for (node, rect) in nodes.iter().zip(places.rects) {
         place(gui, *node, rect, true);
     }
@@ -206,6 +207,13 @@ pub(super) fn apply(
             .command_bar_closed = !opening;
         return true;
     }
+    if id == FULLSCREEN_GADGET_ID {
+        #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+        if !right {
+            crate::web::toggle_battlefield_fullscreen();
+        }
+        return true;
+    }
     if !(0xD6..0xE1).contains(&id) {
         return false;
     }
@@ -229,7 +237,7 @@ pub(super) fn apply(
 /// The bar's pushed looks. The PlanningMode button's look (slot 9) is the
 /// PlanMgr owner's mode, written every frame by
 /// `sidebar_gadgets::update_sidebar_gadget_state`.
-pub(super) fn publish(presentation: &mut MatchPresentationState, pressed: [bool; 12]) {
+pub(super) fn publish(presentation: &mut MatchPresentationState, pressed: [bool; 13]) {
     let out = &mut presentation.sidebar_gadget_state;
     out.command_pressed[..9].copy_from_slice(&pressed[..9]);
     out.command_pressed[10] = pressed[10];

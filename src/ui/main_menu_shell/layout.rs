@@ -116,6 +116,11 @@ fn version_line_rect(screen_w: i32, right_panel: RightPanelRects) -> RectPx {
 /// flush at the panel right edge (distinct from the 168-wide single-player cell).
 const BUTTON_CELL_W: i32 = SDBTNANM_CELL_W_NARROW;
 
+// Browser Internet builds omit LAN from the descriptor shared by layout, input and slides.
+const HAS_MAIN_MENU_LAN: bool = !cfg!(all(
+    target_arch = "wasm32", target_os = "unknown", not(feature = "wasm-lan")
+));
+
 /// RT_DIALOG `0xE2`'s owner-draw buttons, five stacked and Exit on the bottom
 /// row, with their captions, status help and the results the proc writes.
 pub const MAIN_MENU_PAGE: MenuPageSpec = MenuPageSpec {
@@ -130,10 +135,11 @@ pub const MAIN_MENU_PAGE: MenuPageSpec = MenuPageSpec {
         )
         .returning(1),
         MenuPageButtonSpec::new(0x0684, 152, "GUI:WWOnline", "STT:MainButtonWWOnline").returning(2),
+        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown", not(feature = "wasm-lan"))))]
         MenuPageButtonSpec::new(0x0578, 179, "GUI:Network", "STT:MainButtonNetwork").returning(3),
-        MenuPageButtonSpec::new(0x0686, 206, "GUI:MoviesAndCredits", "STT:MainButtonMovies")
+        MenuPageButtonSpec::new(0x0686, if HAS_MAIN_MENU_LAN { 206 } else { 179 }, "GUI:MoviesAndCredits", "STT:MainButtonMovies")
             .returning(4),
-        MenuPageButtonSpec::new(0x055C, 233, "GUI:Options", "STT:MainButtonOptions").returning(5),
+        MenuPageButtonSpec::new(0x055C, if HAS_MAIN_MENU_LAN { 233 } else { 206 }, "GUI:Options", "STT:MainButtonOptions").returning(5),
     ],
     back: MenuPageButtonSpec::new(0x03EE, 330, "GUI:ExitGame", "STT:MainButtonExitGamemd")
         .returning(6),
@@ -286,8 +292,8 @@ mod tests {
     fn buttons_grid_snap_and_exit_special_case_800x600() {
         let layout = compute_layout(800, 600);
         // SP/WW/Net/Movies/Options snap to 42-px SDBTNANM rows from y=199.
-        let expected_y = [199, 241, 283, 325, 367];
-        for (button, y) in layout.buttons[..5].iter().zip(expected_y) {
+        let expected_y: &[_] = if HAS_MAIN_MENU_LAN { &[199, 241, 283, 325, 367] } else { &[199, 241, 283, 325] };
+        for (button, y) in layout.buttons.iter().zip(expected_y.iter().copied()) {
             assert_eq!(button.rect, RectPx::new(644, y, 156, 42));
         }
         // Exit (0x3ee): same flush-right cell in the final row above SDBTM.
@@ -315,6 +321,9 @@ mod tests {
             Options0x55c,
             ExitGame0x3ee,
         ];
+        if !HAS_MAIN_MENU_LAN {
+            expected.retain(|id| *id != Network0x578);
+        }
         if HAS_EDITION_SWITCH {
             expected.insert(expected.len() - 1, SwitchEdition);
         }

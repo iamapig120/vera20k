@@ -417,6 +417,11 @@ impl LoadingRequest {
         }
     }
 
+    #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+    pub(crate) fn remote_allowed(&self) -> bool {
+        !matches!(self.startup(), LoadingStartup::Network(_) | LoadingStartup::Replay { .. })
+    }
+
     pub(crate) fn selected_map_file(&self) -> &str {
         self.startup().selected_map_file()
     }
@@ -1436,6 +1441,8 @@ fn play_startup_personal_rules(
 }
 
 pub(crate) fn begin_loading(state: &mut AppState, request: LoadingRequest) {
+    #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+    let Some(request) = crate::app::remote_assets::map(state, request, false) else { return; };
     // Retiring the Radar FIFO can record an outgoing scenario service.
     crate::app::match_runtime::sim_tick::finish_threaded_frame(state);
     state
