@@ -42,9 +42,9 @@ byId('ra2-manifest-form').onsubmit=event=>event.preventDefault();
 let ra2Engine, engineRead, ra2Store;
 let running = false, ended = false, yrRequested = false;
 let filesError = false;
-const writes = new Map();
-let writing;
-const saveAlert = byId('ra2-save-alert');
+const session = globalThis.VeraSession;
+const data = session.userData({store: () => ra2Store});
+
 
 // YR remains the exact audited launcher. Its enabled state and original
 // user-gesture handler are authoritative for the visible shared action.
@@ -56,7 +56,6 @@ function sync() {
     selector.disabled = running || ended || yrBusy || document.body.classList.contains('playing');
     if(!ra2)ra2Panel.open=false;
     startStatus.hidden=!ra2||!startStatus.textContent;
-    if(!ra2)byId('ra2-reset').hidden=true;
     for (const id of ['ra2-choose', 'ra2-multi']) byId(id).disabled = running || ended;
     remoteUrl.disabled=byId('ra2-check-manifest').disabled=running||ended;
     start.disabled = ra2 ? running || ended || !ra2Engine || (!ra2Entries.length&&!remoteManifest) : nativeYrStart.disabled;
@@ -106,30 +105,8 @@ for (const [control, input] of [['ra2-choose','ra2-directory'],['ra2-multi','ra2
         sync();
     };
 }
-// Separate durable browser database; even common engine keys cannot affect YR.
-function flushRa2() {
-    if (!writing) {
-        writing = (async () => {
-            try {
-                while (writes.size) {
-                    const [key, row] = writes.entries().next().value;
-                    if (row) await ra2Store.write(row);
-                    else await ra2Store.remove(key);
-                    if (writes.get(key) === row) writes.delete(key);
-                }
-                saveAlert.hidden = true;
-            } catch {
-                saveAlert.hidden = false;
-                saveAlert.textContent = '无法保存 RA2 数据，请不要关闭页面。';
-            } finally { writing = undefined; }
-        })();
-    }
-    return writing;
-}
-const persistentPath = path => typeof path === 'string' && (path === '/config.toml' || /^\/(retail|saves)\/.+/.test(path)) && !path.slice(1).split('/').some(p => !p || p === '.' || p === '..');
-function queue(path, row) { if (persistentPath(path)) { writes.set(path, row); void flushRa2(); } }
 window.addEventListener('beforeunload', event => {
-    if (writes.size) { event.preventDefault(); event.returnValue = ''; }
+    if (data.pending.size) { event.preventDefault(); event.returnValue = ''; }
 });
 function requestDisplay() {
     const attempt = fn => {try { return Promise.resolve(fn()).catch(() => {}); } catch { return Promise.resolve(); }};
@@ -137,19 +114,16 @@ function requestDisplay() {
     const root = document.documentElement;
     if (root.requestFullscreen && !document.fullscreenElement) void attempt(() => root.requestFullscreen({keyboardLock:'browser'}));
 }
-async function endRa2(canvas, error) {
-    runtimeLoader?.close(); runtimeLoader=undefined;
-    running = false; ended = true; canvas?.remove();
-    document.body.classList.remove('playing'); sync();
-    if (writes.size) await flushRa2();
-    inform(error ? '原版游戏未能启动：' + error : '原版游戏已退出。', !!error);
-    byId('ra2-reset').hidden = false;
-    byId('ra2-reset').textContent = writes.size ? '重试保存并返回' : '返回版本选择';
-}
-byId('ra2-reset').onclick = async () => {
-    if (writes.size) await flushRa2();
-    if (!writes.size) location.reload();
-};
+const endRa2 = session.returnToLauncher({
+    data, edition: 'ra2',
+    stopped() {
+        runtimeLoader?.close(); runtimeLoader = undefined;
+        running = false; ended = true;
+        byId('game').querySelector('canvas')?.remove();
+        document.body.classList.remove('playing');
+        sync();
+    },
+});
 function runtimeRa2Status(value){
     const visible=['loading','error','fatal'].includes(value.phase);
     byId('runtime-panel').hidden=!visible;
@@ -188,30 +162,35 @@ async function launchRa2() {
         // it is a diagnostic, not a startup step.
         for (const row of await ra2Store.users()) engine.restore_user_file(row.path,row.bytes,row.modified_ms,!!row.deleted);
         engine.set_persistence_callbacks(
-            (path,bytes,modified_ms) => queue(path,{path,bytes:bytes.slice(),modified_ms}),
-            path => queue(path,null),
+            (path,bytes,modified_ms) => data.queue(path,{path,bytes:bytes.slice(),modified_ms}),
+            path => data.queue(path,null),
         );
         canvas = document.createElement('canvas'); canvas.tabIndex = 0; byId('game').append(canvas);
-        engine.set_lifecycle_callback(event => {
-            if (event?.type === 'engine-ready') { startStatus.textContent='';startStatus.hidden=true;document.body.classList.add('playing'); canvas.focus({preventScroll:true}); }
-            else if (event?.type === 'engine-error' || event?.type === 'engine-exited') {
-                void endRa2(canvas, event.type === 'engine-error' || event.reason === 'error' ? event.error || byId('status').textContent : '');
-            }
-        });
         if(primed?.loader){
             runtimeLoader=primed.loader;
             byId('runtime-retry').onclick=()=>runtimeLoader?.retry();
             byId('runtime-cancel').onclick=()=>runtimeLoader?.cancel();
             primed.activate();
         }
-        engine.start_ra2(canvas,message => { byId('status').textContent = message; });
+        session.startEngine({
+            start: engine.start_ra2, listen: engine.set_lifecycle_callback, canvas,
+            status: message => { byId('status').textContent = message; },
+            events: {
+                ready() {
+                    startStatus.textContent = ''; startStatus.hidden = true;
+                    document.body.classList.add('playing'); canvas.focus({preventScroll:true});
+                },
+                exit: endRa2,
+                error: error => endRa2(error || byId('status').textContent || '游戏未能正常启动。'),
+            },
+        });
     } catch(error) {
         if(!importing&&!ra2Entries.length){
             running=false; remoteManifest=undefined;
             remoteStatus.textContent='下载失败：'+String(error.message||error)+'。可重读清单，或选择本地文件。';
             startStatus.textContent='原版资源下载失败，请切换版本后重试。';
             inform(''); sync();
-        } else await endRa2(canvas, String(error.message || error));
+        } else await endRa2(String(error.message || error));
     }
 }
 selector.addEventListener('change', () => {

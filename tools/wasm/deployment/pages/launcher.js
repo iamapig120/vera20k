@@ -20,44 +20,26 @@ let ready=false, busy=false, failed=false, selecting=false, selected=[];
 let importController,lastImport,exiting=false;
 const editionSelector=$('edition-switch');
 editionSelector.querySelector('input[value='+(ra2Entry?'ra2':'yr')+']').checked=true;
-editionSelector.addEventListener('change', ({target}) => {
- const url=new URL(location.href);
- url.hash=target.value==='ra2'?'start-ra2':'';
- history.replaceState(null,'',url);
- location.reload();
+editionSelector.addEventListener('change', async ({target}) => {
+ if (await session.chooseEdition({edition:target.value,data})) return;
+ editionSelector.querySelector('input[value='+(ra2Entry?'ra2':'yr')+']').checked=true;
+ storageStatus('仍有数据未保存，请重试保存或导出备份。',true);
 });
 const store=globalThis.createVeraStorage('vera20k-pages-'+(ra2Entry?'ra2':'yr')+'-layout-c3475e7d',{migrateLegacy:false});
 const enginePin='f0e5a0ebb2b250b745ed984232336af191f257d9';
 const priorBackupPin='79edebfa25eb3411105117409a3363497e4529b6';
-let storageAvailable=false, cachedSelection=false, saving=false;
-const pending=new Map();
-let saveTask;
+let storageAvailable=false, cachedSelection=false;
+const session=globalThis.VeraSession;
+const data=session.userData({store:()=>store,available:()=>storageAvailable,report(error){
+ $('retry-storage').hidden=!error;
+ storageStatus(error?'保存失败，请重试或导出备份。':'本机数据已保存',!!error);
+}});
+const pending=data.pending;
+const flushUserData=data.flush;
 window.addEventListener('beforeunload',event=>{if(pending.size){event.preventDefault();event.returnValue='';}});
 function storageStatus(message,error=false){$('storage-status').textContent=message;$('storage-status').classList.toggle('error',error);if(error)$('storage-panel').open=true;}
-const userPath=path=>typeof path==='string'&&(path==='/config.toml'||/^\/(retail|saves)\/.+/.test(path))&&!path.split('/').some(part=>part==='..'||part==='.');
-function flushUserData(){
- if(saving)return saveTask;
- if(!storageAvailable)return Promise.resolve();
- saving=true;storageStatus('正在保存到本机…');
- saveTask=(async()=>{
- try{
-  while(pending.size){
-   const [path,row]=pending.entries().next().value;
-   if(row)await store.write(row);else await store.remove(path);
-   if(pending.get(path)===row)pending.delete(path);
-  }
-  $('retry-storage').hidden=true;storageStatus('本机数据已保存');
- }catch(error){storageStatus(`保存失败：${error.message}。请重试或导出备份。`,true);$('retry-storage').hidden=false;}
- finally{saving=false;}
- })();
- return saveTask;
-}
-globalThis.vera20kPersistWrite=(path,bytes,modified_ms)=>{
- if(!userPath(path))return;
- // wasm-bindgen lends a view into Wasm memory only for this call.
- pending.set(path,{path,bytes:bytes.slice(),modified_ms});void flushUserData();
-};
-globalThis.vera20kPersistRemove=path=>{if(userPath(path)){pending.set(path,null);void flushUserData();}};
+globalThis.vera20kPersistWrite=(path,bytes,modified_ms)=>data.queue(path,{path,bytes:bytes.slice(),modified_ms});
+globalThis.vera20kPersistRemove=path=>data.queue(path,null);
 function downloadUserBackup(rows,name){
  const data={format:'vera20k-web-user-data',version:1,files:rows.map(row=>({...row,bytes:Array.from(row.bytes)}))};
  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
@@ -134,25 +116,16 @@ function enterGame(){
  busy=false;document.body.classList.add('playing');
  const canvas=$('game').querySelector('canvas');if(canvas)canvas.focus({preventScroll:true});
 }
-async function finishExit(){
- if(exiting)return;
+const finishExit=session.returnToLauncher({data,edition:ra2Entry?'ra2':'yr',stopped(){
  exiting=true;busy=false;
  const canvas=$('game').querySelector('canvas');if(canvas)canvas.hidden=true;
  document.body.classList.remove('playing');syncButton();
- feedback('游戏已停止，正在保存本机数据…');
- await flushUserData();
- if(pending.size){feedback('游戏已退出，但有数据尚未保存。请重试保存或导出备份后再关闭页面。',true);return;}
- feedback('游戏已退出，数据已保存。若页面未自动关闭，请手动关闭此标签页。');
- window.close();
-}
+}});
 function engineStatus(message){
  if(exiting)return;
  status.textContent=message;
 }
-function engineLifecycle(event){
- if(event?.type==='engine-error'||event?.type==='engine-exited'&&event.error)fail('引擎已停止，请查看详细信息。',String(event.error));
- else if(event?.type==='engine-exited')void finishExit();
-}
+const pageEvents={exit:finishExit,error:error=>fail('引擎已停止，请查看详细信息。',String(error||''))};
 window.addEventListener('error',event=>{if(busy||document.body.classList.contains('playing'))fail('游戏运行出错，请查看错误详情。',event.message||String(event.error));});
 window.addEventListener('unhandledrejection',event=>{if(busy||document.body.classList.contains('playing'))fail('游戏运行出错，请查看错误详情。',String(event.reason));});
 $('retry').onclick=()=>{if(!ready){failed=false;$('retry').hidden=true;$('error-details').hidden=true;void prepareEngine();}else location.reload();};
@@ -259,7 +232,7 @@ async function launch(ra2){
   $('import-data').disabled=true;
   const canvas=document.createElement('canvas');canvas.tabIndex=0;
   $('game').append(canvas);
-  (ra2?start_ra2:start_game)(canvas,engineStatus);
+  session.startEngine({start:ra2?start_ra2:start_game,listen:set_lifecycle_callback,events:pageEvents,canvas,status:engineStatus});
   enterGame();
  }catch(error){fail('读取或启动失败，请重新加载后再试。',String(error));}
 }
@@ -299,7 +272,6 @@ async function prepareEngine(){
   await init({module_or_path:bytes});
   await fonts_ready();
   set_persistence_callbacks(globalThis.vera20kPersistWrite,globalThis.vera20kPersistRemove);
-  set_lifecycle_callback(engineLifecycle);
   ready=true;failed=false;
   $('environment').className='environment ready';$('environment-label').textContent='浏览器已就绪';
   if(!selecting)feedback(selected.length?(ra2Entry?'资源已就绪，点击「开始游戏」。':'资源已就绪，点击「开始游戏」。'):'请选择游戏目录；如果正在恢复缓存，也可以稍候。');

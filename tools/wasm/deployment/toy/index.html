@@ -59,8 +59,11 @@
   <p class="ra2-feedback" id="ra2-feedback" role="status" aria-live="polite"></p>
   </details>
 <p id="ra2-start-status" role="status" aria-live="polite" hidden></p>
-<p role="alert" id="ra2-save-alert" hidden></p>
-<button id="ra2-reset" type="button" hidden>返回版本选择</button>
+<section id="session-exit" hidden>
+  <p role="status"></p>
+  <button type="button" data-session-retry>重试保存并返回</button>
+  <button type="button" data-session-backup>导出备份</button>
+</section>
 <button class="menu-button launch-button edition-start" id="edition-start" type="button" disabled>启动游戏</button>
 <section class="folder-selection manifest-only" aria-label="游戏资源清单">
 <h2>读取游戏资源清单</h2>
@@ -133,12 +136,13 @@ accept="application/json,.json" hidden></div><div class="storage-actions" id="pr
 <section id="runtime-panel" class="runtime-overlay" role="dialog" aria-modal="true" aria-label="加载游戏资源" hidden><p id="runtime-message" role="status"></p><button id="runtime-retry" type="button" hidden>重试</button><button id="runtime-cancel" type="button">取消 / 跳过</button></section>
 <div id="status" aria-hidden="true"></div>
 <script defer src="./browser-info.js"></script>
+<script src="./session-lifecycle.js"></script>
 <script src="./storage.js?v=5a4ef6f8d2448f84"></script>
-<script type="module">try{if(typeof globalThis.createVeraStorage!=="function")throw Error("Storage module unavailable");globalThis.VeraStorage=globalThis.createVeraStorage("vera20k-web-layout-c3475e7d",{migrateLegacy:false});await import("./launcher.4d57c84d622f7e17.js");}catch(error){const note=document.getElementById("current-bootstrap-error");note.hidden=false;note.textContent="新版准备失败，已停止继续启动。请刷新页面重试。\n"+String(error.message||error);const start=document.getElementById("start");if(start)start.disabled=true;}</script>
+<script type="module">try{if(typeof globalThis.createVeraStorage!=="function")throw Error("Storage module unavailable");globalThis.VeraStorage=globalThis.createVeraStorage("vera20k-web-layout-c3475e7d",{migrateLegacy:false});await import("./launcher.668a098b4698f93d.js");}catch(error){const note=document.getElementById("current-bootstrap-error");note.hidden=false;note.textContent="新版准备失败，已停止继续启动。请刷新页面重试。\n"+String(error.message||error);const start=document.getElementById("start");if(start)start.disabled=true;}</script>
 <script src="./lobby.js?v=c6f26627f5856fe0ac91b93b"></script>
 <script src="./network.js?v=c6f26627f5856fe0ac91b93b"></script>
 
-<script type="module" src="./edition-picker.dba949d74e43fb23.js"></script>
+<script type="module" src="./edition-picker.b6546f06504dddf4.js"></script>
 </body>
 
 </html>

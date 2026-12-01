@@ -118,9 +118,15 @@
                     accept="application/json,.json" hidden><button id="export-before-upgrade" type="button" disabled>升级前备份</button><button id="export-prior-upgrade" type="button" hidden>导出上次升级前备份</button></div>
         </details>
     </aside>
+<section id="session-exit" hidden>
+  <p role="status"></p>
+  <button type="button" data-session-retry>重试保存并返回</button>
+  <button type="button" data-session-backup>导出备份</button>
+</section>
     <div id="status" aria-hidden="true"></div>
     <script defer src="./browser-info.js"></script>
-    <script src="./storage.js"></script>
+    <script src="./session-lifecycle.js"></script>
+<script src="./storage.js"></script>
 <script src="./lobby.js"></script>
 <script src="./network.js"></script>
     <script type="module" src="./launcher.js"></script>
