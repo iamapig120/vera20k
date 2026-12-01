@@ -10,7 +10,7 @@ const startStatus=byId('ra2-start-status');
 const launchMode = () => selector.querySelector('input:checked').value;
 let ra2Entries = [], remoteManifest, remotePending, runtimeLoader;
 const remoteStatus=byId('ra2-remote-status'), remoteUrl=byId('ra2-manifest-url');
-remoteUrl.value="https://cdn.simpad.store/yr_res/vera20k-ra2-test-261125/manifest-v3.json";
+remoteUrl.value="https://cdn.simpad.store/yr_res/vera20k-ra2-test-v043-2309a43-c8f4d6a612/manifest-v043.json";
 async function selectRa2Manifest(){
     remotePending?.abort();
     const request=new AbortController();
@@ -24,7 +24,7 @@ async function selectRa2Manifest(){
         remoteStatus.textContent='原版资源已就绪，启动时下载，地图等资源按需加载。';
     } catch(error) {
         if(remotePending===request&&!request.signal.aborted){
-            startStatus.textContent='线上原版资源暂不可用，可打开其他启动选项。';
+            startStatus.textContent='线上原版资源暂不可用，请切换版本后重试。';
             remoteStatus.textContent='无法使用线上原版资源：'+error.message+' 也可使用本地原版文件。';
         }
     } finally {
@@ -54,7 +54,6 @@ function sync() {
     const yrBusy = yrRequested && (nativeYrStart.disabled || document.body.classList.contains('playing'));
     if (yrRequested && !yrBusy) yrRequested = false;
     selector.disabled = running || ended || yrBusy || document.body.classList.contains('playing');
-    ra2Panel.hidden = !ra2;
     if(!ra2)ra2Panel.open=false;
     startStatus.hidden=!ra2||!startStatus.textContent;
     if(!ra2)byId('ra2-reset').hidden=true;
@@ -210,7 +209,7 @@ async function launchRa2() {
         if(!importing&&!ra2Entries.length){
             running=false; remoteManifest=undefined;
             remoteStatus.textContent='下载失败：'+String(error.message||error)+'。可重读清单，或选择本地文件。';
-            startStatus.textContent='原版资源下载失败，可打开其他启动选项。';
+            startStatus.textContent='原版资源下载失败，请切换版本后重试。';
             inform(''); sync();
         } else await endRa2(canvas, String(error.message || error));
     }
